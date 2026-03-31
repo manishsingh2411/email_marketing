@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+{% set active_page = "campaigns" %}
+
+{% block content %}
+<div class="max-w-5xl">
+    <!-- Campaign Info -->
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+        <div class="flex items-start justify-between">
+            <div>
+                <h3 class="text-xl font-bold text-gray-800" id="campName">{{ campaign.name }}</h3>
+                <p class="text-sm text-gray-500 mt-1">Subject: <span class="text-gray-700">{{ campaign.subject }}</span></p>
+                <p class="text-sm text-gray-500 mt-1">Created: {{ campaign.created_at.strftime('%d/%m/%Y %H:%M IST') }}</p>
+                {% if campaign.scheduled_at %}
+                <p class="text-sm text-gray-500 mt-1">Scheduled: <span class="text-blue-600 font-medium">{{ campaign.scheduled_at.strftime('%d/%m/%Y %H:%M IST') }}</span></p>
+                {% endif %}
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="statusBadge" class="px-3 py-1 rounded-full text-xs font-medium"></span>
+                <button onclick="refreshAll()" title="Refresh status" class="text-gray-400 hover:text-blue-600 transition p-1 rounded-md hover:bg-gray-100">
+                    <svg id="refreshIcon" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M4.93 15.36A8 8 0 0119.07 8.64M20 4l-3.07 4.64M19.07 8.64A8 8 0 014.93 15.36M4 20l3.07-4.64"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Actions (dynamically updated by JS) -->
+        <div id="actionButtons" class="flex gap-2 mt-4 pt-4 border-t border-gray-100"></div>
+    </div>
+
+    <!-- Schedule Form (hidden by default) -->
+    <div id="scheduleForm" class="bg-white rounded-lg shadow-sm border border-blue-200 p-6 mb-6 hidden">
+        <h4 class="text-sm font-semibold text-gray-700 mb-3">Schedule Campaign</h4>
+        <div class="grid grid-cols-2 gap-4 mb-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-600 mb-1">Date & Time</label>
+                <input type="datetime-local" id="schedDateTime"
+                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-600 mb-1">Filter by Tag (optional)</label>
+                <input type="text" id="schedTag" placeholder="e.g. vip"
+                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <p class="text-xs text-gray-400 mt-1">Leave empty to send to all customers</p>
+            </div>
+        </div>
+        <div class="flex gap-2">
+            <button onclick="submitSchedule()" class="bg-green-600 text-white text-sm px-4 py-2 rounded-md hover:bg-green-700 transition font-medium">Confirm Schedule</button>
+            <button onclick="document.getElementById('scheduleForm').classList.add('hidden')" class="text-sm text-gray-500 hover:text-gray-700">Cancel</button>
+        </div>
+        <div id="schedMsg" class="mt-3 hidden text-sm rounded-md p-3"></div>
+    </div>
+
+    <!-- Send Now Form (hidden by default) -->
+    <div id="sendNowForm" class="bg-white rounded-lg shadow-sm border border-blue-200 p-6 mb-6 hidden">
+        <h4 class="text-sm font-semibold text-gray-700 mb-3">Send Now</h4>
+        <p class="text-sm text-gray-500 mb-4">This will start sending the campaign to all matching customers immediately.</p>
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-600 mb-1">Filter by Tag (optional)</label>
+            <input type="text" id="sendNowTag" placeholder="e.g. vip"
+                   class="w-60 border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <p class="text-xs text-gray-400 mt-1">Leave empty to send to all customers</p>
+        </div>
+        <div class="flex gap-2">
+            <button onclick="submitSendNow()" class="bg-blue-600 text-white text-sm px-4 py-2 rounded-md hover:bg-blue-700 transition font-medium">Confirm Send Now</button>
+            <button onclick="document.getElementById('sendNowForm').classList.add('hidden')" class="text-sm text-gray-500 hover:text-gray-700">Cancel</button>
+        </div>
+        <div id="sendNowMsg" class="mt-3 hidden text-sm rounded-md p-3"></div>
+    </div>
+
+    <!-- Stats -->
+    <div class="grid grid-cols-4 gap-4 mb-6">
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 text-center">
+            <p class="text-xs text-gray-500 uppercase">Total</p>
+            <p class="text-2xl font-bold text-gray-800" id="statTotal">0</p>
+        </div>
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 text-center">
+            <p class="text-xs text-gray-500 uppercase">Sent</p>
+            <p class="text-2xl font-bold text-green-600" id="statSent">0</p>
+        </div>
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 text-center">
+            <p class="text-xs text-gray-500 uppercase">Failed</p>
+            <p class="text-2xl font-bold text-red-500" id="statFailed">0</p>
+        </div>
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 text-center">
+            <p class="text-xs text-gray-500 uppercase">Opened</p>
+            <p class="text-2xl font-bold text-blue-500" id="statOpened">0</p>
+        </div>
+    </div>
+
+    <!-- Recipients Table -->
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+        <div class="px-5 py-3 border-b border-gray-200">
+            <h4 class="text-sm font-semibold text-gray-700">Recipients</h4>
+        </div>
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50 border-b border-gray-200">
+                <tr>
+                    <th class="text-left px-5 py-2.5 text-gray-600 font-medium">Name</th>
+                    <th class="text-left px-5 py-2.5 text-gray-600 font-medium">Email</th>
+                    <th class="text-left px-5 py-2.5 text-gray-600 font-medium">Status</th>
+                    <th class="text-left px-5 py-2.5 text-gray-600 font-medium">Sent At</th>
+                    <th class="text-left px-5 py-2.5 text-gray-600 font-medium">Opened At</th>
+                    <th class="text-left px-5 py-2.5 text-gray-600 font-medium">Error</th>
+                </tr>
+            </thead>
+            <tbody id="recipientTableBody" class="divide-y divide-gray-100">
+                <tr><td colspan="6" class="px-5 py-6 text-center text-gray-400">No recipients assigned yet</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Email Preview -->
+    <div class="mt-6 bg-white rounded-lg shadow-sm border border-gray-200">
+        <div class="px-5 py-3 border-b border-gray-200 flex items-center justify-between cursor-pointer" onclick="document.getElementById('emailPreview').classList.toggle('hidden')">
+            <h4 class="text-sm font-semibold text-gray-700">Email Preview</h4>
+            <span class="text-xs text-gray-400">click to toggle</span>
+        </div>
+        <div id="emailPreview" class="p-5 hidden">
+            {{ campaign.body_html | safe }}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const campaignId = {{ campaign.id }};
+let currentStatus = '{{ campaign.status }}';
+let pollTimer = null;
+
+const badgeColors = {
+    draft: 'bg-gray-100 text-gray-600',
+    scheduled: 'bg-blue-100 text-blue-700',
+    sending: 'bg-yellow-100 text-yellow-700',
+    completed: 'bg-green-100 text-green-700',
+    failed: 'bg-red-100 text-red-700',
+};
+
+function formatIST(dateStr) {
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' IST';
+}
+
+function updateStatusBadge(status) {
+    const badge = document.getElementById('statusBadge');
+    badge.textContent = status.toUpperCase();
+    badge.className = 'px-3 py-1 rounded-full text-xs font-medium ' + (badgeColors[status] || 'bg-gray-100 text-gray-600');
+}
+
+function updateActionButtons(status) {
+    const container = document.getElementById('actionButtons');
+    let html = '';
+    if (status === 'draft') {
+        html = `
+            <a href="/campaigns/${campaignId}/edit" class="text-sm text-blue-600 hover:text-blue-800 font-medium border border-blue-200 px-3 py-1.5 rounded-md">Edit</a>
+            <button onclick="showScheduleForm()" class="text-sm text-white bg-green-600 hover:bg-green-700 font-medium px-3 py-1.5 rounded-md">Schedule</button>
+            <button onclick="showSendNowForm()" class="text-sm text-white bg-blue-600 hover:bg-blue-700 font-medium px-3 py-1.5 rounded-md">Send Now</button>`;
+    } else if (status === 'scheduled') {
+        html = `<button onclick="cancelCampaign()" class="text-sm text-red-600 hover:text-red-700 font-medium border border-red-200 px-3 py-1.5 rounded-md">Cancel Schedule</button>`;
+    } else if (status === 'sending') {
+        html = `<span class="text-sm text-yellow-600 font-medium flex items-center gap-1.5">
+            <svg class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+            Sending in progress...</span>`;
+    } else if (status === 'completed' || status === 'failed') {
+        html = `<button onclick="retryFailed()" class="text-sm text-white bg-orange-500 hover:bg-orange-600 font-medium px-3 py-1.5 rounded-md">Retry Failed</button>`;
+    }
+    container.innerHTML = html;
+}
+
+async function fetchCampaignStatus() {
+    const resp = await fetch(`/api/campaigns/${campaignId}`);
+    if (!resp.ok) return;
+    const c = await resp.json();
+    if (c.status !== currentStatus) {
+        currentStatus = c.status;
+        updateStatusBadge(c.status);
+        updateActionButtons(c.status);
+        if (c.status === 'completed' || c.status === 'failed' || c.status === 'draft') {
+            stopPolling();
+        }
+    }
+}
+
+async function loadStats() {
+    const resp = await fetch(`/api/campaigns/${campaignId}/stats`);
+    const s = await resp.json();
+    document.getElementById('statTotal').textContent = s.total;
+    document.getElementById('statSent').textContent = s.sent;
+    document.getElementById('statFailed').textContent = s.failed;
+    document.getElementById('statOpened').textContent = s.opened;
+}
+
+async function loadRecipients() {
+    const resp = await fetch(`/api/campaigns/${campaignId}/recipients`);
+    const data = await resp.json();
+    const tbody = document.getElementById('recipientTableBody');
+    if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-6 text-center text-gray-400">No recipients assigned yet</td></tr>';
+        return;
+    }
+    const statusColors = { pending: 'bg-gray-100 text-gray-600', sent: 'bg-green-100 text-green-700', failed: 'bg-red-100 text-red-700', opened: 'bg-blue-100 text-blue-700' };
+    tbody.innerHTML = data.map(r => `
+        <tr>
+            <td class="px-5 py-2.5 text-gray-800">${r.customer_name}</td>
+            <td class="px-5 py-2.5 text-gray-600">${r.customer_email}</td>
+            <td class="px-5 py-2.5"><span class="px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[r.status] || ''}">${r.status}</span></td>
+            <td class="px-5 py-2.5 text-gray-400 text-xs">${r.sent_at ? formatIST(r.sent_at) : '—'}</td>
+            <td class="px-5 py-2.5 text-gray-400 text-xs">${r.opened_at ? formatIST(r.opened_at) : '—'}</td>
+            <td class="px-5 py-2.5 text-red-500 text-xs max-w-xs truncate" title="${r.error_message || ''}">${r.error_message || '—'}</td>
+        </tr>
+    `).join('');
+}
+
+async function refreshAll() {
+    const icon = document.getElementById('refreshIcon');
+    icon.classList.add('animate-spin');
+    try {
+        await Promise.all([fetchCampaignStatus(), loadStats(), loadRecipients()]);
+    } finally {
+        setTimeout(() => icon.classList.remove('animate-spin'), 400);
+    }
+}
+
+function startPolling() {
+    if (pollTimer) return;
+    pollTimer = setInterval(refreshAll, 5000);
+}
+
+function stopPolling() {
+    if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+    }
+}
+
+function showScheduleForm() {
+    document.getElementById('scheduleForm').classList.remove('hidden');
+    document.getElementById('sendNowForm').classList.add('hidden');
+    const now = new Date();
+    now.setMinutes(now.getMinutes() + 30);
+    const istStr = now.toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).replace(' ', 'T').slice(0, 16);
+    document.getElementById('schedDateTime').value = istStr;
+}
+
+async function submitSchedule() {
+    const dt = document.getElementById('schedDateTime').value;
+    const tag = document.getElementById('schedTag').value.trim();
+    if (!dt) return alert('Select a date and time');
+
+    const resp = await fetch(`/api/campaigns/${campaignId}/schedule`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ scheduled_at: dt, tag_filter: tag || null }),
+    });
+    const data = await resp.json();
+    const msg = document.getElementById('schedMsg');
+    if (resp.ok) {
+        msg.textContent = data.message + ` (${data.total_recipients} recipients)`;
+        msg.className = 'mt-3 text-sm rounded-md p-3 bg-green-50 text-green-700 border border-green-200';
+        setTimeout(() => { refreshAll(); startPolling(); }, 1000);
+    } else {
+        msg.textContent = data.detail || 'Scheduling failed';
+        msg.className = 'mt-3 text-sm rounded-md p-3 bg-red-50 text-red-700 border border-red-200';
+    }
+}
+
+function showSendNowForm() {
+    document.getElementById('sendNowForm').classList.remove('hidden');
+    document.getElementById('scheduleForm').classList.add('hidden');
+}
+
+async function submitSendNow() {
+    if (!confirm('Send this campaign to all matching customers right now?')) return;
+    const tag = document.getElementById('sendNowTag').value.trim();
+    let url = `/api/campaigns/${campaignId}/send-now`;
+    if (tag) url += `?tag_filter=${encodeURIComponent(tag)}`;
+
+    const resp = await fetch(url, { method: 'POST' });
+    const data = await resp.json();
+    const msg = document.getElementById('sendNowMsg');
+    if (resp.ok) {
+        msg.textContent = data.message + ` (${data.total_recipients} recipients)`;
+        msg.className = 'mt-3 text-sm rounded-md p-3 bg-green-50 text-green-700 border border-green-200';
+        setTimeout(() => { refreshAll(); startPolling(); }, 1000);
+    } else {
+        msg.textContent = data.detail || 'Send failed';
+        msg.className = 'mt-3 text-sm rounded-md p-3 bg-red-50 text-red-700 border border-red-200';
+    }
+}
+
+async function cancelCampaign() {
+    if (!confirm('Cancel this scheduled campaign?')) return;
+    const resp = await fetch(`/api/campaigns/${campaignId}/cancel`, { method: 'POST' });
+    if (resp.ok) { stopPolling(); refreshAll(); }
+}
+
+async function retryFailed() {
+    if (!confirm('Retry sending to all failed recipients?')) return;
+    const resp = await fetch(`/api/campaigns/${campaignId}/retry`, { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok) {
+        alert(data.message);
+        refreshAll();
+        startPolling();
+    } else {
+        alert(data.detail || 'Retry failed');
+    }
+}
+
+updateStatusBadge(currentStatus);
+updateActionButtons(currentStatus);
+refreshAll();
+if (currentStatus === 'scheduled' || currentStatus === 'sending') {
+    startPolling();
+}
+</script>
+{% endblock %}

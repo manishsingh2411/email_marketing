@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ page_title | default("Email Marketing") }} — MailScheduler</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <style>
+        .nav-link { transition: background-color 0.15s ease; }
+        .nav-link:hover { background-color: rgba(255,255,255,0.1); }
+        .nav-link.active { background-color: rgba(255,255,255,0.15); border-left: 3px solid #60a5fa; }
+    </style>
+    {% block head %}{% endblock %}
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+    <div class="flex min-h-screen">
+        <!-- Sidebar -->
+        <aside class="w-56 bg-gray-900 text-gray-300 flex flex-col flex-shrink-0">
+            <div class="px-5 py-5 border-b border-gray-700">
+                <h1 class="text-lg font-bold text-white tracking-wide">MailScheduler</h1>
+                <p class="text-xs text-gray-500 mt-0.5">Email Marketing for MSMEs</p>
+            </div>
+            <nav class="flex-1 py-4 space-y-1 text-sm">
+                <a href="/" class="nav-link flex items-center px-5 py-2.5 {{ 'active' if active_page == 'dashboard' }}">
+                    <span class="mr-3">&#9776;</span> Dashboard
+                </a>
+                <a href="/customers" class="nav-link flex items-center px-5 py-2.5 {{ 'active' if active_page == 'customers' }}">
+                    <span class="mr-3">&#128101;</span> Customers
+                </a>
+                <a href="/templates" class="nav-link flex items-center px-5 py-2.5 {{ 'active' if active_page == 'templates' }}">
+                    <span class="mr-3">&#128196;</span> Templates
+                </a>
+                <a href="/campaigns/new" class="nav-link flex items-center px-5 py-2.5 {{ 'active' if active_page == 'campaigns' }}">
+                    <span class="mr-3">&#128232;</span> Campaigns
+                </a>
+                <a href="/images" class="nav-link flex items-center px-5 py-2.5 {{ 'active' if active_page == 'images' }}">
+                    <span class="mr-3">&#128247;</span> Images
+                </a>
+                <a href="/settings" class="nav-link flex items-center px-5 py-2.5 {{ 'active' if active_page == 'settings' }}">
+                    <span class="mr-3">&#9881;</span> Settings
+                </a>
+            </nav>
+            <div class="px-5 py-3 border-t border-gray-700 text-xs text-gray-600">
+                v0.1.0
+            </div>
+        </aside>
+
+        <!-- Main content -->
+        <main class="flex-1 overflow-auto">
+            <header class="bg-white border-b border-gray-200 px-8 py-4">
+                <h2 class="text-xl font-semibold text-gray-800">{{ page_title | default("Dashboard") }}</h2>
+            </header>
+            <div class="p-8">
+                {% block content %}{% endblock %}
+            </div>
+        </main>
+    </div>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

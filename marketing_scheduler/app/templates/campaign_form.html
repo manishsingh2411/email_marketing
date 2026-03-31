@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% set active_page = "campaigns" %}
+
+{% block content %}
+<div class="max-w-4xl">
+    <form id="campaignForm" class="bg-white rounded-lg shadow-sm border border-gray-200 divide-y divide-gray-100">
+        <div class="p-6 space-y-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-600 mb-1">Campaign Name</label>
+                <input type="text" id="campName" required placeholder="e.g. Diwali Sale 2026"
+                       value="{{ campaign.name if campaign else '' }}"
+                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            </div>
+
+            <!-- Template selector -->
+            <div>
+                <label class="block text-sm font-medium text-gray-600 mb-1">Load from Template (optional)</label>
+                <select id="templateSelect"
+                        class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                    <option value="">— Write from scratch —</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-600 mb-1">Email Subject</label>
+                <input type="text" id="campSubject" placeholder="e.g. Exciting offers just for you!"
+                       value="{{ campaign.subject if campaign else '' }}"
+                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            </div>
+
+            <div>
+                <div class="flex items-center justify-between mb-1">
+                    <label class="block text-sm font-medium text-gray-600">Email Body (HTML)</label>
+                    <button type="button" onclick="togglePreview()" class="text-xs text-gray-500 hover:text-gray-700 font-medium border border-gray-200 px-2 py-1 rounded">
+                        Preview
+                    </button>
+                </div>
+                <textarea id="campBody" rows="14" placeholder="Write your email body here..."
+                          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">{{ campaign.body_html if campaign else '' }}</textarea>
+                <div id="previewBox" class="hidden mt-2 border border-gray-200 rounded-md p-4 bg-gray-50 max-h-96 overflow-auto"></div>
+            </div>
+        </div>
+
+        <div class="p-6 bg-gray-50 flex items-center gap-3 rounded-b-lg">
+            <button type="submit" class="bg-blue-600 text-white text-sm px-5 py-2.5 rounded-md hover:bg-blue-700 transition font-medium">
+                {{ "Update Campaign" if campaign else "Create Campaign" }}
+            </button>
+            <a href="/" class="text-sm text-gray-500 hover:text-gray-700">Cancel</a>
+            <span id="saveStatus" class="text-sm ml-auto"></span>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const campaignId = {{ campaign.id if campaign else 'null' }};
+
+async function loadTemplates() {
+    const resp = await fetch('/api/templates');
+    const data = await resp.json();
+    const sel = document.getElementById('templateSelect');
+    data.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        opt.textContent = t.name;
+        {% if campaign and campaign.template_id %}
+        if (t.id === {{ campaign.template_id }}) opt.selected = true;
+        {% endif %}
+        sel.appendChild(opt);
+    });
+}
+
+document.getElementById('templateSelect').addEventListener('change', async (e) => {
+    const tmplId = e.target.value;
+    if (!tmplId) return;
+    const resp = await fetch(`/api/templates/${tmplId}`);
+    const tmpl = await resp.json();
+    if (confirm('Load subject and body from template "' + tmpl.name + '"? This will overwrite current content.')) {
+        document.getElementById('campSubject').value = tmpl.subject;
+        document.getElementById('campBody').value = tmpl.body_html;
+    }
+});
+
+document.getElementById('campaignForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = {
+        name: document.getElementById('campName').value,
+        subject: document.getElementById('campSubject').value,
+        body_html: document.getElementById('campBody').value,
+        template_id: parseInt(document.getElementById('templateSelect').value) || null,
+    };
+
+    const url = campaignId ? `/api/campaigns/${campaignId}` : '/api/campaigns';
+    const method = campaignId ? 'PUT' : 'POST';
+
+    try {
+        const resp = await fetch(url, {
+            method,
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            window.location.href = `/campaigns/${data.id}`;
+        } else {
+            document.getElementById('saveStatus').innerHTML = `<span class="text-red-600">${data.detail || 'Error'}</span>`;
+        }
+    } catch (err) {
+        document.getElementById('saveStatus').innerHTML = `<span class="text-red-600">${err.message}</span>`;
+    }
+});
+
+function togglePreview() {
+    const box = document.getElementById('previewBox');
+    if (box.classList.contains('hidden')) {
+        box.innerHTML = document.getElementById('campBody').value;
+        box.classList.remove('hidden');
+    } else {
+        box.classList.add('hidden');
+    }
+}
+
+loadTemplates();
+</script>
+{% endblock %}

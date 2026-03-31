@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% set active_page = "dashboard" %}
+
+{% block content %}
+<!-- Summary Cards -->
+<div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <p class="text-sm text-gray-500 uppercase tracking-wide">Total Campaigns</p>
+        <p class="text-3xl font-bold text-gray-800 mt-1" id="statCampaigns">-</p>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <p class="text-sm text-gray-500 uppercase tracking-wide">Emails Sent</p>
+        <p class="text-3xl font-bold text-green-600 mt-1" id="statSent">-</p>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <p class="text-sm text-gray-500 uppercase tracking-wide">Failed</p>
+        <p class="text-3xl font-bold text-red-500 mt-1" id="statFailed">-</p>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+        <p class="text-sm text-gray-500 uppercase tracking-wide">Opened</p>
+        <p class="text-3xl font-bold text-blue-500 mt-1" id="statOpened">-</p>
+    </div>
+</div>
+
+<!-- Campaign List -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200">
+    <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+        <h3 class="text-lg font-semibold text-gray-700">All Campaigns</h3>
+        <a href="/campaigns/new" class="bg-blue-600 text-white text-sm px-4 py-2 rounded-md hover:bg-blue-700 transition">
+            + New Campaign
+        </a>
+    </div>
+    <div id="campaignList" class="divide-y divide-gray-100">
+        <div class="p-6 text-gray-400 text-center">Loading...</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const statusColors = {
+    draft: 'bg-gray-100 text-gray-600',
+    scheduled: 'bg-blue-100 text-blue-700',
+    sending: 'bg-yellow-100 text-yellow-700',
+    completed: 'bg-green-100 text-green-700',
+    failed: 'bg-red-100 text-red-700',
+};
+
+function formatISTDate(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function formatISTDateTime(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' IST';
+}
+
+async function loadDashboard() {
+    const resp = await fetch('/api/dashboard/stats');
+    if (resp.ok) {
+        const s = await resp.json();
+        document.getElementById('statCampaigns').textContent = s.total_campaigns;
+        document.getElementById('statSent').textContent = s.total_sent;
+        document.getElementById('statFailed').textContent = s.total_failed;
+        document.getElementById('statOpened').textContent = s.total_opened;
+    }
+
+    const campResp = await fetch('/api/campaigns');
+    const campaigns = await campResp.json();
+    const list = document.getElementById('campaignList');
+
+    if (campaigns.length === 0) {
+        list.innerHTML = '<div class="p-6 text-gray-400 text-center">No campaigns yet. Create your first campaign to get started.</div>';
+        return;
+    }
+
+    list.innerHTML = campaigns.map(c => `
+        <a href="/campaigns/${c.id}" class="flex items-center justify-between px-6 py-4 hover:bg-gray-50 transition cursor-pointer block">
+            <div>
+                <p class="font-medium text-gray-800">${c.name}</p>
+                <p class="text-sm text-gray-500">${c.subject || 'No subject'}</p>
+                <p class="text-xs text-gray-400 mt-0.5">${formatISTDate(c.created_at)}${c.scheduled_at ? ' &middot; Scheduled: ' + formatISTDateTime(c.scheduled_at) : ''}</p>
+            </div>
+            <span class="px-3 py-1 rounded-full text-xs font-medium ${statusColors[c.status] || 'bg-gray-100 text-gray-600'}">${c.status.toUpperCase()}</span>
+        </a>
+    `).join('');
+}
+
+loadDashboard();
+</script>
+{% endblock %}

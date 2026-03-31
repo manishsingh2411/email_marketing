@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+jinja2
+python-multipart
+sqlalchemy
+aiosqlite
+apscheduler
+pandas
+openpyxl
+email-validator
+python-dotenv
+cryptography
+Pillow
