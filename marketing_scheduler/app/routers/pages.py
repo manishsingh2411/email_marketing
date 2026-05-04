@@ -93,6 +93,14 @@ def campaign_edit_page(campaign_id: int, request: Request, db: Session = Depends
     )
 
 
+@router.get("/prompt-config")
+def prompt_config_page(request: Request):
+    return templates.TemplateResponse(
+        request, "prompt_config.html",
+        {"page_title": "Prompt & LLM Config"},
+    )
+
+
 @router.get("/products")
 def products_page(request: Request):
     return templates.TemplateResponse(

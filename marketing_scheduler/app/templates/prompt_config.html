@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% set active_page = "prompt_config" %}
+
+{% block content %}
+<!-- System Prompt -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <h3 class="text-lg font-semibold text-gray-700 mb-1">LLM System Prompt</h3>
+    <p class="text-sm text-gray-400 mb-4">Defines the tone, style, and constraints for all generated emails. Leave blank to use the default copywriter persona.</p>
+
+    <textarea id="systemPrompt" rows="6"
+              placeholder="e.g. You are an expert email marketing copywriter for Indian small businesses. Write in simple English with a warm, professional tone. Always include a clear call to action."
+              class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none font-mono"></textarea>
+
+    <div class="mt-3 flex items-center gap-3">
+        <button onclick="savePrompt()"
+                class="bg-blue-600 text-white text-sm px-5 py-2.5 rounded-md hover:bg-blue-700 transition font-medium">
+            Save Prompt
+        </button>
+        <span id="saveStatus" class="text-sm text-gray-400 hidden"></span>
+    </div>
+</div>
+
+<!-- LLM Settings Summary -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <h3 class="text-lg font-semibold text-gray-700 mb-3">Active LLM Configuration</h3>
+    <div class="grid grid-cols-2 gap-4 text-sm">
+        <div class="bg-gray-50 rounded-md p-3">
+            <div class="text-xs text-gray-400 mb-1">Generator</div>
+            <div id="generatorInfo" class="font-medium text-gray-700">Loading...</div>
+        </div>
+        <div class="bg-gray-50 rounded-md p-3">
+            <div class="text-xs text-gray-400 mb-1">Reviewer</div>
+            <div id="reviewerInfo" class="font-medium text-gray-700">Loading...</div>
+        </div>
+    </div>
+    <p class="text-xs text-gray-400 mt-3">Change provider and model in <a href="/settings" class="text-blue-500 hover:underline">Settings</a>.</p>
+</div>
+
+<!-- Sample Generator -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+    <h3 class="text-lg font-semibold text-gray-700 mb-1">Generate Sample Email</h3>
+    <p class="text-sm text-gray-400 mb-4">Preview how the LLM generates email content for a given product and segment.</p>
+
+    <div class="flex gap-4 mb-4">
+        <div class="flex-1">
+            <label class="block text-sm font-medium text-gray-600 mb-1">Product</label>
+            <select id="sampleProduct"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                <option value="">Select product...</option>
+            </select>
+        </div>
+        <div class="flex-1">
+            <label class="block text-sm font-medium text-gray-600 mb-1">Segment Tag</label>
+            <input type="text" id="sampleSegment" placeholder="e.g. retail"
+                   class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        </div>
+        <div class="flex items-end">
+            <button onclick="generateSample()"
+                    class="bg-indigo-600 text-white text-sm px-5 py-2.5 rounded-md hover:bg-indigo-700 transition font-medium whitespace-nowrap">
+                Generate Sample
+            </button>
+        </div>
+    </div>
+
+    <div id="sampleLoading" class="hidden text-sm text-indigo-600 mb-4">Generating — this may take 10-30 seconds...</div>
+    <div id="sampleError" class="hidden rounded-md p-3 text-sm bg-red-50 text-red-700 border border-red-200 mb-4"></div>
+
+    <!-- Result -->
+    <div id="sampleResult" class="hidden">
+        <div class="border border-gray-200 rounded-md overflow-hidden">
+            <div class="bg-gray-50 px-4 py-2 border-b border-gray-200 flex items-center justify-between">
+                <span class="text-sm font-medium text-gray-600">Subject: <span id="sampleSubject" class="text-gray-800"></span></span>
+                <span id="sampleMeta" class="text-xs text-gray-400"></span>
+            </div>
+            <div id="samplePreview" class="p-4 overflow-auto max-h-[600px] text-sm bg-white"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadSettings() {
+    const resp = await fetch('/api/settings');
+    const s = await resp.json();
+    document.getElementById('systemPrompt').value = s.llm_system_prompt || '';
+    document.getElementById('generatorInfo').textContent = `${s.llm_generator_provider} / ${s.llm_generator_model}`;
+    document.getElementById('reviewerInfo').textContent = `${s.llm_reviewer_provider} / ${s.llm_reviewer_model}`;
+}
+
+async function loadProducts() {
+    const resp = await fetch('/api/products');
+    const products = await resp.json();
+    const sel = document.getElementById('sampleProduct');
+    products.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name;
+        sel.appendChild(opt);
+    });
+}
+
+async function savePrompt() {
+    const prompt = document.getElementById('systemPrompt').value;
+    const status = document.getElementById('saveStatus');
+
+    const resp = await fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ llm_system_prompt: prompt }),
+    });
+
+    status.classList.remove('hidden');
+    if (resp.ok) {
+        status.textContent = 'Saved';
+        status.className = 'text-sm text-green-600';
+    } else {
+        status.textContent = 'Save failed';
+        status.className = 'text-sm text-red-600';
+    }
+    setTimeout(() => status.classList.add('hidden'), 3000);
+}
+
+async function generateSample() {
+    const productId = document.getElementById('sampleProduct').value;
+    const segmentTag = document.getElementById('sampleSegment').value.trim();
+
+    if (!productId || !segmentTag) {
+        alert('Please select a product and enter a segment tag.');
+        return;
+    }
+
+    document.getElementById('sampleLoading').classList.remove('hidden');
+    document.getElementById('sampleResult').classList.add('hidden');
+    document.getElementById('sampleError').classList.add('hidden');
+
+    try {
+        const resp = await fetch('/api/auto-campaigns/sample', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ product_id: parseInt(productId), segment_tag: segmentTag }),
+        });
+        const data = await resp.json();
+
+        if (!resp.ok) {
+            document.getElementById('sampleError').textContent = data.detail || 'Generation failed';
+            document.getElementById('sampleError').classList.remove('hidden');
+            return;
+        }
+
+        document.getElementById('sampleSubject').textContent = data.subject;
+        document.getElementById('sampleMeta').textContent = `${data.tokens_used} tokens · ${data.latency_ms}ms`;
+        document.getElementById('samplePreview').innerHTML = data.html;
+        document.getElementById('sampleResult').classList.remove('hidden');
+    } catch (err) {
+        document.getElementById('sampleError').textContent = 'Network error: ' + err.message;
+        document.getElementById('sampleError').classList.remove('hidden');
+    } finally {
+        document.getElementById('sampleLoading').classList.add('hidden');
+    }
+}
+
+loadSettings();
+loadProducts();
+</script>
+{% endblock %}

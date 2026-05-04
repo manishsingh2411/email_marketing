@@ -21,6 +21,7 @@ from app.routers import campaigns as campaigns_router
 from app.routers import tracking as tracking_router
 from app.routers import dashboard as dashboard_router
 from app.routers import products as products_router
+from app.routers import auto_campaigns as auto_campaigns_router
 from app.services import settings_service
 from app.services.scheduler_service import start_scheduler, shutdown_scheduler
 
@@ -56,3 +57,4 @@ app.include_router(campaigns_router.router)
 app.include_router(tracking_router.router)
 app.include_router(dashboard_router.router)
 app.include_router(products_router.router)
+app.include_router(auto_campaigns_router.router)
