@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% set active_page = "products" %}
+
+{% block content %}
+<!-- Add Product -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <h3 class="text-lg font-semibold text-gray-700 mb-4">Add Product</h3>
+    <form id="addProductForm" class="space-y-3">
+        <div class="flex gap-4">
+            <div class="w-72">
+                <label class="block text-sm font-medium text-gray-600 mb-1">Name</label>
+                <input type="text" id="addName" required placeholder="e.g. Premium Steel Bolts"
+                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            </div>
+        </div>
+        <div>
+            <label class="block text-sm font-medium text-gray-600 mb-1">Description</label>
+            <textarea id="addDescription" rows="3" placeholder="Describe the product — this is used by the LLM to generate marketing emails"
+                      class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none"></textarea>
+        </div>
+        <button type="submit"
+                class="bg-blue-600 text-white text-sm px-5 py-2.5 rounded-md hover:bg-blue-700 transition font-medium">
+            Add Product
+        </button>
+    </form>
+    <div id="addResult" class="mt-3 hidden rounded-md p-3 text-sm"></div>
+</div>
+
+<!-- Product List -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50 border-b border-gray-200">
+            <tr>
+                <th class="text-left px-5 py-3 text-gray-600 font-medium">Name</th>
+                <th class="text-left px-5 py-3 text-gray-600 font-medium">Description</th>
+                <th class="text-left px-5 py-3 text-gray-600 font-medium">Images</th>
+                <th class="text-left px-5 py-3 text-gray-600 font-medium">Added</th>
+                <th class="px-5 py-3"></th>
+            </tr>
+        </thead>
+        <tbody id="productTableBody" class="divide-y divide-gray-100">
+            <tr><td colspan="5" class="px-5 py-8 text-center text-gray-400">Loading...</td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadProducts() {
+    const resp = await fetch('/api/products');
+    const data = await resp.json();
+    const tbody = document.getElementById('productTableBody');
+
+    if (!data.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="px-5 py-8 text-center text-gray-400">No products yet. Add one above.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = data.map(p => `
+        <tr>
+            <td class="px-5 py-3 font-medium text-gray-800">${p.name}</td>
+            <td class="px-5 py-3 text-gray-500 max-w-sm">
+                <span class="line-clamp-2">${p.description || '<span class="text-gray-300">—</span>'}</span>
+            </td>
+            <td class="px-5 py-3 text-gray-500">${p.images.length} image${p.images.length !== 1 ? 's' : ''}</td>
+            <td class="px-5 py-3 text-gray-400 text-xs">${new Date(p.created_at).toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', day:'2-digit', month:'2-digit', year:'numeric'})}</td>
+            <td class="px-5 py-3 text-right space-x-3">
+                <a href="/products/${p.id}" class="text-blue-500 hover:text-blue-700 text-xs font-medium">Manage</a>
+                <button onclick="deleteProduct(${p.id}, '${p.name.replace(/'/g, "\\'")}')" class="text-red-400 hover:text-red-600 text-xs">Remove</button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+document.getElementById('addProductForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('addName').value.trim();
+    const description = document.getElementById('addDescription').value.trim();
+    const msgEl = document.getElementById('addResult');
+
+    try {
+        const resp = await fetch('/api/products', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ name, description }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            msgEl.innerHTML = `<b>${data.name}</b> added. <a href="/products/${data.id}" class="underline">Add images →</a>`;
+            msgEl.className = 'mt-3 rounded-md p-3 text-sm bg-green-50 text-green-700 border border-green-200';
+            document.getElementById('addName').value = '';
+            document.getElementById('addDescription').value = '';
+            loadProducts();
+        } else {
+            msgEl.innerHTML = data.detail || 'Failed to add product';
+            msgEl.className = 'mt-3 rounded-md p-3 text-sm bg-red-50 text-red-700 border border-red-200';
+        }
+    } catch (err) {
+        msgEl.innerHTML = 'Network error: ' + err.message;
+        msgEl.className = 'mt-3 rounded-md p-3 text-sm bg-red-50 text-red-700 border border-red-200';
+    }
+    msgEl.classList.remove('hidden');
+    setTimeout(() => msgEl.classList.add('hidden'), 6000);
+});
+
+async function deleteProduct(id, name) {
+    if (!confirm(`Remove product "${name}"? This cannot be undone.`)) return;
+    await fetch(`/api/products/${id}`, { method: 'DELETE' });
+    loadProducts();
+}
+
+loadProducts();
+</script>
+{% endblock %}

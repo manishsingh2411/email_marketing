@@ -15,6 +15,7 @@ def _clean(value: str) -> str:
     return re.sub(r'[\xa0\u200b\u200c\u200d\ufeff]', '', value).strip()
 
 DEFAULTS = {
+    # SMTP
     "smtp_host": ("", False),
     "smtp_port": ("587", False),
     "smtp_user": ("", False),
@@ -22,6 +23,16 @@ DEFAULTS = {
     "smtp_from": ("", False),
     "batch_size": ("50", False),
     "retry_max": ("2", False),
+    # Owner
+    "owner_email": ("", False),
+    "owner_name": ("", False),
+    # LLM
+    "llm_generator_provider": ("gemini", False),
+    "llm_generator_model": ("gemini-2.0-flash", False),
+    "llm_reviewer_provider": ("gemini", False),
+    "llm_reviewer_model": ("gemini-1.5-pro", False),
+    "product_cooldown_weeks": ("3", False),
+    "llm_system_prompt": ("", False),
 }
 
 

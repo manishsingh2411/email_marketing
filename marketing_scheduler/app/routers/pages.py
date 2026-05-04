@@ -93,6 +93,22 @@ def campaign_edit_page(campaign_id: int, request: Request, db: Session = Depends
     )
 
 
+@router.get("/products")
+def products_page(request: Request):
+    return templates.TemplateResponse(
+        request, "products.html",
+        {"page_title": "Products"},
+    )
+
+
+@router.get("/products/{product_id}")
+def product_detail_page(product_id: int, request: Request):
+    return templates.TemplateResponse(
+        request, "product_detail.html",
+        {"page_title": "Product", "product_id": product_id},
+    )
+
+
 @router.get("/images")
 def images_page(request: Request):
     return templates.TemplateResponse(

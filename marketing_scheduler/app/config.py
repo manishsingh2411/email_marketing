@@ -27,3 +27,5 @@ APP_PORT = int(os.getenv("APP_PORT", "8000"))
 APP_BASE_URL = os.getenv("APP_BASE_URL", f"http://127.0.0.1:{APP_PORT}")
 
 SECRET_KEY = os.getenv("SECRET_KEY", "")
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")

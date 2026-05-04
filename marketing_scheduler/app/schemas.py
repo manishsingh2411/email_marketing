@@ -15,6 +15,7 @@ class SettingOut(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
+    # SMTP
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
@@ -22,6 +23,16 @@ class SettingsUpdate(BaseModel):
     smtp_from: str = ""
     batch_size: int = 50
     retry_max: int = 2
+    # Owner
+    owner_email: str = ""
+    owner_name: str = ""
+    # LLM
+    llm_generator_provider: str = "gemini"
+    llm_generator_model: str = "gemini-2.0-flash"
+    llm_reviewer_provider: str = "gemini"
+    llm_reviewer_model: str = "gemini-1.5-pro"
+    product_cooldown_weeks: int = 3
+    llm_system_prompt: str = ""
 
 
 class SmtpTestRequest(BaseModel):
@@ -134,3 +145,40 @@ class CampaignStats(BaseModel):
     sent: int = 0
     failed: int = 0
     opened: int = 0
+
+
+# --------------- Products ---------------
+
+class ProductImageOut(BaseModel):
+    id: int
+    product_id: int
+    filename: str
+    display_order: int
+    url: str = ""
+
+    class Config:
+        from_attributes = True
+
+
+class ProductCreate(BaseModel):
+    name: str
+    description: str = ""
+
+
+class ProductUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class ProductOut(BaseModel):
+    id: int
+    name: str
+    description: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    images: list[ProductImageOut] = []
+
+    class Config:
+        from_attributes = True
