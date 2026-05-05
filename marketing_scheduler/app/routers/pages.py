@@ -27,6 +27,22 @@ def customers_page(request: Request):
     )
 
 
+@router.get("/customers/{customer_id}")
+def customer_detail_page(customer_id: int, request: Request):
+    return templates.TemplateResponse(
+        request, "customer_detail.html",
+        {"page_title": "Customer History", "customer_id": customer_id},
+    )
+
+
+@router.get("/review/{token}")
+def review_session_page(token: str, request: Request):
+    return templates.TemplateResponse(
+        request, "review_session.html",
+        {"page_title": "Review Email", "review_token": token},
+    )
+
+
 @router.get("/templates")
 def template_list_page(request: Request):
     return templates.TemplateResponse(

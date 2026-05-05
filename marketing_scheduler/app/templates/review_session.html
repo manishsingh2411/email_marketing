@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% set active_page = "" %}
+
+{% block content %}
+<div id="invalidMsg" class="hidden bg-red-50 border border-red-200 rounded-lg p-8 text-center">
+    <p class="text-red-700 text-lg font-medium" id="invalidText"></p>
+    <p class="text-red-500 text-sm mt-2">If you need a new link, please wait for the next scheduled run or contact your administrator.</p>
+</div>
+
+<div id="reviewContent" class="hidden">
+    <!-- Header Info -->
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5 mb-5 flex items-center justify-between">
+        <div>
+            <div class="flex items-center gap-3 mb-1">
+                <span class="text-xs font-semibold uppercase tracking-wide text-gray-400">Segment</span>
+                <span id="segmentTag" class="bg-indigo-100 text-indigo-700 text-xs font-medium px-2.5 py-0.5 rounded-full"></span>
+                <span class="text-xs font-semibold uppercase tracking-wide text-gray-400 ml-2">Product</span>
+                <span id="productName" class="text-sm font-medium text-gray-700"></span>
+            </div>
+            <p class="text-sm text-gray-400">
+                <span id="recipientCount"></span> recipients &middot;
+                Link expires <span id="expiresAt"></span>
+            </p>
+        </div>
+        <div class="flex gap-2">
+            <button onclick="saveContent()"
+                    class="border border-gray-300 text-gray-600 text-sm px-4 py-2 rounded-md hover:bg-gray-50 transition font-medium">
+                Save Draft
+            </button>
+            <button onclick="approveSession()"
+                    class="bg-green-600 text-white text-sm px-5 py-2.5 rounded-md hover:bg-green-700 transition font-medium">
+                Approve &amp; Send
+            </button>
+        </div>
+    </div>
+
+    <div id="actionMsg" class="hidden rounded-md p-3 text-sm mb-4"></div>
+
+    <!-- Editor + Preview -->
+    <div class="grid grid-cols-2 gap-5">
+        <!-- Editor -->
+        <div class="space-y-4">
+            <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                <label class="block text-sm font-medium text-gray-600 mb-1">Subject Line</label>
+                <input type="text" id="subjectInput"
+                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                       oninput="schedulePreviewUpdate()">
+            </div>
+            <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+                <label class="block text-sm font-medium text-gray-600 mb-1">Email HTML</label>
+                <textarea id="htmlEditor" rows="28"
+                          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                          oninput="schedulePreviewUpdate()"></textarea>
+            </div>
+        </div>
+
+        <!-- Preview -->
+        <div>
+            <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5 sticky top-4">
+                <div class="flex items-center justify-between mb-2">
+                    <p class="text-sm font-medium text-gray-600">Preview</p>
+                    <span class="text-xs text-gray-400">Updates as you type</span>
+                </div>
+                <div class="border border-gray-200 rounded-md overflow-auto max-h-[620px] bg-gray-50">
+                    <iframe id="previewFrame" class="w-full" style="min-height:500px;border:none;"></iframe>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="successMsg" class="hidden bg-green-50 border border-green-200 rounded-lg p-8 text-center">
+    <p class="text-green-700 text-2xl font-semibold mb-2">Approved!</p>
+    <p class="text-green-600" id="successDetail"></p>
+    <p class="text-gray-400 text-sm mt-4">You can close this tab. Emails are being dispatched.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const token = '{{ review_token }}';
+let previewTimer = null;
+
+function schedulePreviewUpdate() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(updatePreview, 400);
+}
+
+function updatePreview() {
+    const html = document.getElementById('htmlEditor').value;
+    const frame = document.getElementById('previewFrame');
+    const doc = frame.contentDocument || frame.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    // Auto-size
+    frame.style.height = (doc.body ? doc.body.scrollHeight + 32 : 500) + 'px';
+}
+
+async function loadSession() {
+    try {
+        const resp = await fetch(`/api/review/${token}`);
+        const data = await resp.json();
+
+        if (!resp.ok) {
+            document.getElementById('invalidText').textContent = data.detail || 'Invalid or expired link.';
+            document.getElementById('invalidMsg').classList.remove('hidden');
+            return;
+        }
+
+        document.getElementById('segmentTag').textContent = data.segment_tag;
+        document.getElementById('productName').textContent = data.product_name;
+        document.getElementById('recipientCount').textContent = data.recipient_count;
+        document.getElementById('expiresAt').textContent = data.token_expires_at
+            ? new Date(data.token_expires_at).toLocaleString('en-IN', {timeZone:'Asia/Kolkata'})
+            : 'N/A';
+
+        document.getElementById('subjectInput').value = data.subject;
+        document.getElementById('htmlEditor').value = data.html_content;
+
+        document.getElementById('reviewContent').classList.remove('hidden');
+        updatePreview();
+    } catch (err) {
+        document.getElementById('invalidText').textContent = 'Failed to load review session.';
+        document.getElementById('invalidMsg').classList.remove('hidden');
+    }
+}
+
+async function saveContent() {
+    const msg = document.getElementById('actionMsg');
+    const resp = await fetch(`/api/review/${token}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            subject: document.getElementById('subjectInput').value,
+            html_content: document.getElementById('htmlEditor').value,
+        }),
+    });
+    const data = await resp.json();
+    msg.textContent = resp.ok ? 'Draft saved.' : (data.detail || 'Save failed.');
+    msg.className = 'rounded-md p-3 text-sm mb-4 ' + (resp.ok ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200');
+    msg.classList.remove('hidden');
+    setTimeout(() => msg.classList.add('hidden'), 3000);
+}
+
+async function approveSession() {
+    if (!confirm('Approve and send this email to all recipients in this segment?')) return;
+
+    // Save latest edits first
+    await fetch(`/api/review/${token}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            subject: document.getElementById('subjectInput').value,
+            html_content: document.getElementById('htmlEditor').value,
+        }),
+    });
+
+    const resp = await fetch(`/api/review/${token}/approve`, { method: 'POST' });
+    const data = await resp.json();
+
+    if (resp.ok) {
+        document.getElementById('reviewContent').classList.add('hidden');
+        document.getElementById('successDetail').textContent = data.message;
+        document.getElementById('successMsg').classList.remove('hidden');
+    } else {
+        const msg = document.getElementById('actionMsg');
+        msg.textContent = data.detail || 'Approval failed.';
+        msg.className = 'rounded-md p-3 text-sm mb-4 bg-red-50 text-red-700 border border-red-200';
+        msg.classList.remove('hidden');
+    }
+}
+
+loadSession();
+</script>
+{% endblock %}

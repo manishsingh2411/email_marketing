@@ -173,7 +173,8 @@ async function loadCustomers() {
                     <td class="px-5 py-3 text-gray-600">${c.email}</td>
                     <td class="px-5 py-3">${c.tags ? c.tags.split(',').map(t => '<span class="inline-block bg-gray-100 text-gray-600 text-xs px-2 py-0.5 rounded mr-1">' + t.trim() + '</span>').join('') : '<span class="text-gray-300">—</span>'}</td>
                     <td class="px-5 py-3 text-gray-400 text-xs">${new Date(c.created_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' })}</td>
-                    <td class="px-5 py-3 text-right">
+                    <td class="px-5 py-3 text-right space-x-3">
+                        <a href="/customers/${c.id}" class="text-blue-400 hover:text-blue-600 text-xs">History</a>
                         <button onclick="deleteCustomer(${c.id})" class="text-red-400 hover:text-red-600 text-xs">Remove</button>
                     </td>
                 </tr>

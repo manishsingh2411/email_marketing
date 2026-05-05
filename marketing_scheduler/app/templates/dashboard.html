@@ -22,10 +22,23 @@
     </div>
 </div>
 
+<!-- Pending Review Sessions -->
+<div class="bg-white rounded-lg shadow-sm border border-orange-200 mb-6" id="pendingSessionsCard">
+    <div class="px-6 py-4 border-b border-orange-200 flex justify-between items-center bg-orange-50 rounded-t-lg">
+        <h3 class="text-lg font-semibold text-orange-700">Pending Review</h3>
+        <button onclick="triggerRun()" class="bg-indigo-600 text-white text-sm px-4 py-2 rounded-md hover:bg-indigo-700 transition">
+            Run Now
+        </button>
+    </div>
+    <div id="pendingSessions" class="divide-y divide-orange-100">
+        <div class="p-6 text-gray-400 text-center">Loading...</div>
+    </div>
+</div>
+
 <!-- Campaign List -->
 <div class="bg-white rounded-lg shadow-sm border border-gray-200">
     <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-        <h3 class="text-lg font-semibold text-gray-700">All Campaigns</h3>
+        <h3 class="text-lg font-semibold text-gray-700">Manual Campaigns</h3>
         <a href="/campaigns/new" class="bg-blue-600 text-white text-sm px-4 py-2 rounded-md hover:bg-blue-700 transition">
             + New Campaign
         </a>
@@ -89,6 +102,48 @@ async function loadDashboard() {
     `).join('');
 }
 
+async function loadPendingSessions() {
+    const resp = await fetch('/api/auto-campaigns/sessions');
+    const sessions = await resp.json();
+    const el = document.getElementById('pendingSessions');
+    const card = document.getElementById('pendingSessionsCard');
+
+    const pending = sessions.filter(s => s.status === 'pending_review' || s.status === 'generation_failed');
+    if (!pending.length) {
+        card.classList.add('hidden');
+        return;
+    }
+    card.classList.remove('hidden');
+
+    const statusColors = {
+        pending_review: 'bg-orange-100 text-orange-700',
+        generation_failed: 'bg-red-100 text-red-700',
+    };
+
+    el.innerHTML = pending.map(s => `
+        <div class="flex items-center justify-between px-6 py-4">
+            <div>
+                <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-medium px-2.5 py-0.5 rounded-full mr-2">${s.segment_tag}</span>
+                <span class="text-sm text-gray-600">Product ID: ${s.product_id}</span>
+                <span class="text-xs text-gray-400 ml-2">${s.recipient_count} recipients</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="text-xs px-2.5 py-0.5 rounded-full font-medium ${statusColors[s.status] || 'bg-gray-100 text-gray-500'}">${s.status.replace('_', ' ').toUpperCase()}</span>
+                ${s.review_token ? `<a href="/review/${s.review_token}" class="text-sm text-blue-500 hover:text-blue-700 font-medium">Review →</a>` : ''}
+            </div>
+        </div>
+    `).join('');
+}
+
+async function triggerRun() {
+    if (!confirm('Trigger a generation run now? This will overwrite any pending sessions.')) return;
+    const resp = await fetch('/api/auto-campaigns/run', { method: 'POST' });
+    const data = await resp.json();
+    alert(data.message);
+    setTimeout(loadPendingSessions, 3000);
+}
+
+loadPendingSessions();
 loadDashboard();
 </script>
 {% endblock %}

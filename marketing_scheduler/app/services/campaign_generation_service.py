@@ -11,7 +11,7 @@ from app.models import (
     ReviewSession, ReviewSessionRecipient,
     CronRunLog, LLMCallLog, ist_now, IST,
 )
-from app.services import llm_service, settings_service
+from app.services import llm_service, settings_service, review_service
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +308,16 @@ def run_generation(db: Session) -> CronRunLog:
     db.commit()
 
     logger.info(f"Generation run complete: {generated} generated, {failed} failed")
+
+    # Notify owner of all sessions created in this run
+    new_sessions = (
+        db.query(ReviewSession)
+        .filter(ReviewSession.run_date >= cron_log.run_date)
+        .all()
+    )
+    if new_sessions:
+        review_service.notify_owner(db, new_sessions)
+
     return cron_log
 
 
