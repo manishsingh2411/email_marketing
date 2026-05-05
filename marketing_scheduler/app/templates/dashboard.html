@@ -35,6 +35,16 @@
     </div>
 </div>
 
+<!-- Cron Run History -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 mb-6">
+    <div class="px-6 py-4 border-b border-gray-200">
+        <h3 class="text-lg font-semibold text-gray-700">Auto-Campaign Run History</h3>
+    </div>
+    <div id="cronHistory" class="divide-y divide-gray-100">
+        <div class="p-4 text-gray-400 text-center text-sm">Loading...</div>
+    </div>
+</div>
+
 <!-- Campaign List -->
 <div class="bg-white rounded-lg shadow-sm border border-gray-200">
     <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
@@ -143,6 +153,35 @@ async function triggerRun() {
     setTimeout(loadPendingSessions, 3000);
 }
 
+async function loadCronHistory() {
+    const resp = await fetch('/api/auto-campaigns/runs');
+    const runs = await resp.json();
+    const el = document.getElementById('cronHistory');
+
+    if (!runs.length) {
+        el.innerHTML = '<div class="p-4 text-gray-400 text-center text-sm">No runs yet. Click Run Now or wait for the scheduled run (Mon &amp; Thu 9 AM IST).</div>';
+        return;
+    }
+
+    const statusColors = {
+        running: 'bg-yellow-100 text-yellow-700',
+        completed: 'bg-green-100 text-green-700',
+        failed: 'bg-red-100 text-red-700',
+    };
+
+    el.innerHTML = runs.slice(0, 5).map(r => `
+        <div class="flex items-center justify-between px-6 py-3 text-sm">
+            <div>
+                <span class="font-medium text-gray-700">${formatISTDateTime(r.run_date)}</span>
+                <span class="text-gray-400 ml-3">${r.segments_generated}/${r.segments_total} segments generated</span>
+                ${r.segments_failed > 0 ? `<span class="text-red-400 ml-2">${r.segments_failed} failed</span>` : ''}
+            </div>
+            <span class="text-xs px-2.5 py-0.5 rounded-full font-medium ${statusColors[r.status] || 'bg-gray-100 text-gray-500'}">${r.status.toUpperCase()}</span>
+        </div>
+    `).join('');
+}
+
+loadCronHistory();
 loadPendingSessions();
 loadDashboard();
 </script>

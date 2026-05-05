@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import ReviewSession, Customer
 from app.services import review_service
+from app.services.scheduler_service import send_review_session
 
 router = APIRouter(prefix="/api/review", tags=["review"])
 
@@ -49,12 +50,13 @@ def update_review_session(token: str, data: ContentUpdate, db: Session = Depends
 
 
 @router.post("/{token}/approve")
-def approve_session(token: str, db: Session = Depends(get_db)):
+def approve_session(token: str, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     session = review_service.get_session_by_token(db, token)
     valid, reason = review_service.validate_token(session)
     if not valid:
         raise HTTPException(status_code=400, detail=reason)
     review_service.approve_session(db, session)
+    background_tasks.add_task(send_review_session, session.id)
     return {"status": "ok", "message": f"Approved. Emails will be dispatched to {len(session.recipients)} recipients shortly."}
 
 
