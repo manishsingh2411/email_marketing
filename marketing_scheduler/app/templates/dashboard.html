@@ -24,11 +24,8 @@
 
 <!-- Pending Review Sessions -->
 <div class="bg-white rounded-lg shadow-sm border border-orange-200 mb-6" id="pendingSessionsCard">
-    <div class="px-6 py-4 border-b border-orange-200 flex justify-between items-center bg-orange-50 rounded-t-lg">
+    <div class="px-6 py-4 border-b border-orange-200 bg-orange-50 rounded-t-lg">
         <h3 class="text-lg font-semibold text-orange-700">Pending Review</h3>
-        <button onclick="triggerRun()" class="bg-indigo-600 text-white text-sm px-4 py-2 rounded-md hover:bg-indigo-700 transition">
-            Run Now
-        </button>
     </div>
     <div id="pendingSessions" class="divide-y divide-orange-100">
         <div class="p-6 text-gray-400 text-center">Loading...</div>
@@ -37,8 +34,11 @@
 
 <!-- Cron Run History -->
 <div class="bg-white rounded-lg shadow-sm border border-gray-200 mb-6">
-    <div class="px-6 py-4 border-b border-gray-200">
+    <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
         <h3 class="text-lg font-semibold text-gray-700">Auto-Campaign Run History</h3>
+        <button onclick="triggerRun()" class="bg-indigo-600 text-white text-sm px-4 py-2 rounded-md hover:bg-indigo-700 transition">
+            Run Now
+        </button>
     </div>
     <div id="cronHistory" class="divide-y divide-gray-100">
         <div class="p-4 text-gray-400 text-center text-sm">Loading...</div>
