@@ -63,3 +63,8 @@ def settings_page(request: Request, db: Session = Depends(get_db)):
         request, "settings.html",
         {"page_title": "Settings", "settings": settings},
     )
+
+
+@router.get("/logs")
+def logs_page(request: Request):
+    return templates.TemplateResponse(request, "logs.html", {"page_title": "LLM Logs"})

@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% set active_page = "logs" %}
+
+{% block content %}
+<!-- Filters -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6 flex items-center gap-4">
+    <div>
+        <label class="text-xs text-gray-500 block mb-1">Type</label>
+        <select id="filterType" onchange="loadLogs()"
+                class="border border-gray-300 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="">All</option>
+            <option value="generate">Generate</option>
+            <option value="review">Review</option>
+            <option value="sample">Sample</option>
+        </select>
+    </div>
+    <div>
+        <label class="text-xs text-gray-500 block mb-1">Status</label>
+        <select id="filterStatus" onchange="loadLogs()"
+                class="border border-gray-300 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="">All</option>
+            <option value="success">Success</option>
+            <option value="failed">Failed</option>
+        </select>
+    </div>
+    <div class="ml-auto">
+        <label class="text-xs text-gray-500 block mb-1">Limit</label>
+        <select id="filterLimit" onchange="loadLogs()"
+                class="border border-gray-300 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="50">50</option>
+            <option value="100">100</option>
+            <option value="200">200</option>
+        </select>
+    </div>
+</div>
+
+<!-- Table -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+    <table class="w-full text-sm">
+        <thead>
+            <tr class="bg-gray-50 border-b border-gray-200 text-xs text-gray-500 uppercase tracking-wide">
+                <th class="px-4 py-3 text-left w-36">Time</th>
+                <th class="px-4 py-3 text-left w-24">Type</th>
+                <th class="px-4 py-3 text-left">Model</th>
+                <th class="px-4 py-3 text-right w-20">Tokens</th>
+                <th class="px-4 py-3 text-right w-24">Latency</th>
+                <th class="px-4 py-3 text-left w-24">Status</th>
+                <th class="px-4 py-3 text-left w-20">Session</th>
+            </tr>
+        </thead>
+        <tbody id="logsBody">
+            <tr><td colspan="7" class="px-4 py-8 text-center text-gray-400">Loading...</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- Expanded Detail Modal -->
+<div id="detailModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+            <h3 class="text-base font-semibold text-gray-800" id="modalTitle">LLM Call Detail</h3>
+            <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 text-xl font-bold">&times;</button>
+        </div>
+        <div class="overflow-auto flex-1 p-6 space-y-4">
+            <div>
+                <div class="text-xs font-semibold text-gray-500 uppercase mb-2">Prompt</div>
+                <pre id="modalPrompt" class="bg-gray-50 border border-gray-200 rounded-md p-4 text-xs text-gray-700 whitespace-pre-wrap overflow-auto max-h-64"></pre>
+            </div>
+            <div>
+                <div class="text-xs font-semibold text-gray-500 uppercase mb-2">Response</div>
+                <pre id="modalResponse" class="bg-gray-50 border border-gray-200 rounded-md p-4 text-xs text-gray-700 whitespace-pre-wrap overflow-auto max-h-64"></pre>
+            </div>
+            <div id="modalError" class="hidden">
+                <div class="text-xs font-semibold text-red-500 uppercase mb-2">Error</div>
+                <pre id="modalErrorText" class="bg-red-50 border border-red-200 rounded-md p-4 text-xs text-red-700 whitespace-pre-wrap"></pre>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function formatISTDateTime(dateStr) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    return d.toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hour12: false,
+    });
+}
+
+const typeColors = {
+    generate: 'bg-blue-100 text-blue-700',
+    review:   'bg-purple-100 text-purple-700',
+    sample:   'bg-indigo-100 text-indigo-700',
+};
+const statusColors = {
+    success: 'bg-green-100 text-green-700',
+    failed:  'bg-red-100 text-red-700',
+};
+
+let allLogs = [];
+
+async function loadLogs() {
+    const type   = document.getElementById('filterType').value;
+    const status = document.getElementById('filterStatus').value;
+    const limit  = document.getElementById('filterLimit').value;
+
+    let url = `/api/logs/llm?limit=${limit}`;
+    if (type)   url += `&call_type=${type}`;
+    if (status) url += `&status=${status}`;
+
+    const resp = await fetch(url);
+    allLogs = await resp.json();
+    renderTable(allLogs);
+}
+
+function renderTable(logs) {
+    const tbody = document.getElementById('logsBody');
+    if (!logs.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="px-4 py-8 text-center text-gray-400">No logs found.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = logs.map((l, i) => `
+        <tr class="border-b border-gray-100 hover:bg-gray-50 cursor-pointer" onclick="openModal(${i})">
+            <td class="px-4 py-3 text-gray-500 text-xs">${formatISTDateTime(l.created_at)}</td>
+            <td class="px-4 py-3">
+                <span class="text-xs font-medium px-2 py-0.5 rounded-full ${typeColors[l.call_type] || 'bg-gray-100 text-gray-600'}">${l.call_type}</span>
+            </td>
+            <td class="px-4 py-3 text-gray-600 font-mono text-xs">${l.model || '-'}</td>
+            <td class="px-4 py-3 text-right text-gray-600">${l.tokens_used ?? '-'}</td>
+            <td class="px-4 py-3 text-right text-gray-600">${l.latency_ms != null ? l.latency_ms + 'ms' : '-'}</td>
+            <td class="px-4 py-3">
+                <span class="text-xs font-medium px-2 py-0.5 rounded-full ${statusColors[l.status] || 'bg-gray-100 text-gray-600'}">${l.status}</span>
+            </td>
+            <td class="px-4 py-3 text-xs text-gray-400">${l.review_session_id ? `#${l.review_session_id}` : '-'}</td>
+        </tr>
+    `).join('');
+}
+
+function openModal(index) {
+    const l = allLogs[index];
+    document.getElementById('modalTitle').textContent =
+        `${l.call_type.toUpperCase()} — ${l.model} — ${formatISTDateTime(l.created_at)}`;
+    document.getElementById('modalPrompt').textContent = l.prompt_text || '(empty)';
+    document.getElementById('modalResponse').textContent = l.response_text || '(empty)';
+
+    const errEl = document.getElementById('modalError');
+    if (l.error_detail) {
+        document.getElementById('modalErrorText').textContent = l.error_detail;
+        errEl.classList.remove('hidden');
+    } else {
+        errEl.classList.add('hidden');
+    }
+    document.getElementById('detailModal').classList.remove('hidden');
+}
+
+function closeModal() {
+    document.getElementById('detailModal').classList.add('hidden');
+}
+
+document.getElementById('detailModal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+});
+
+loadLogs();
+</script>
+{% endblock %}
