@@ -22,6 +22,28 @@
     </div>
 </div>
 
+<!-- Live Run Progress (visible only when a run is active) -->
+<div id="runProgressCard" class="hidden bg-white rounded-lg shadow-sm border border-indigo-200 mb-6">
+    <div class="px-6 py-4 border-b border-indigo-100 bg-indigo-50 rounded-t-lg flex items-center justify-between">
+        <div class="flex items-center gap-3">
+            <svg class="animate-spin h-4 w-4 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+            </svg>
+            <h3 class="text-base font-semibold text-indigo-700">Generation in progress...</h3>
+        </div>
+        <span id="progressFraction" class="text-sm text-indigo-500 font-medium"></span>
+    </div>
+    <div class="px-6 py-4">
+        <!-- Progress bar -->
+        <div class="w-full bg-gray-100 rounded-full h-2 mb-4">
+            <div id="progressBar" class="bg-indigo-500 h-2 rounded-full transition-all duration-500" style="width:0%"></div>
+        </div>
+        <!-- Recent LLM activity -->
+        <div id="progressSteps" class="space-y-1 text-sm text-gray-600"></div>
+    </div>
+</div>
+
 <!-- Pending Review Sessions -->
 <div class="bg-white rounded-lg shadow-sm border border-orange-200 mb-6" id="pendingSessionsCard">
     <div class="px-6 py-4 border-b border-orange-200 bg-orange-50 rounded-t-lg">
@@ -36,7 +58,8 @@
 <div class="bg-white rounded-lg shadow-sm border border-gray-200 mb-6">
     <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
         <h3 class="text-lg font-semibold text-gray-700">Auto-Campaign Run History</h3>
-        <button onclick="triggerRun()" class="bg-indigo-600 text-white text-sm px-4 py-2 rounded-md hover:bg-indigo-700 transition">
+        <button id="runNowBtn" onclick="triggerRun()"
+                class="bg-indigo-600 text-white text-sm px-4 py-2 rounded-md hover:bg-indigo-700 transition disabled:opacity-50">
             Run Now
         </button>
     </div>
@@ -49,12 +72,6 @@
 
 {% block scripts %}
 <script>
-function formatISTDate(dateStr) {
-    if (!dateStr) return '';
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' });
-}
-
 function formatISTDateTime(dateStr) {
     if (!dateStr) return '';
     const d = new Date(dateStr);
@@ -105,12 +122,77 @@ async function loadPendingSessions() {
     `).join('');
 }
 
+// --- Run progress polling ---
+let pollTimer = null;
+let activeRunId = null;
+
+async function pollRunProgress() {
+    const [runsResp, logsResp] = await Promise.all([
+        fetch('/api/auto-campaigns/runs?limit=1'),
+        fetch('/api/logs/llm?limit=6'),
+    ]);
+    const runs = await runsResp.json();
+    const logs = await logsResp.json();
+
+    if (!runs.length) return stopPolling();
+
+    const run = runs[0];
+
+    if (run.status !== 'running') {
+        stopPolling(run.status);
+        loadCronHistory();
+        loadPendingSessions();
+        return;
+    }
+
+    activeRunId = run.id;
+
+    // Show progress card
+    document.getElementById('runProgressCard').classList.remove('hidden');
+    document.getElementById('runNowBtn').disabled = true;
+
+    const total = run.segments_total || 1;
+    const done = (run.segments_generated || 0) + (run.segments_failed || 0);
+    const pct = Math.round((done / total) * 100);
+
+    document.getElementById('progressBar').style.width = pct + '%';
+    document.getElementById('progressFraction').textContent =
+        `${done} of ${total} segments`;
+
+    // Show recent LLM activity
+    const stepColors = { generate: 'text-blue-600', review: 'text-purple-600', sample: 'text-indigo-600', send_test: 'text-green-600' };
+    const stepLabels = { generate: 'Generating', review: 'Reviewing', sample: 'Sample', send_test: 'Send test' };
+    const recentLogs = logs.filter(l => l.cron_run_id === activeRunId || logs.indexOf(l) < 6);
+
+    document.getElementById('progressSteps').innerHTML = recentLogs.slice(0, 5).map(l => {
+        const color = stepColors[l.call_type] || 'text-gray-500';
+        const label = stepLabels[l.call_type] || l.call_type;
+        const segment = l.prompt_text?.match(/Target Customer Segment:\s*(.+)/)?.[1]?.trim() || '';
+        const statusDot = l.status === 'failed' ? '🔴' : '🟢';
+        return `<div class="flex items-center gap-2 py-0.5">
+            <span>${statusDot}</span>
+            <span class="font-medium ${color}">${label}</span>
+            ${segment ? `<span class="text-gray-400">—</span><span class="bg-indigo-50 text-indigo-600 text-xs px-2 py-0.5 rounded-full">${segment}</span>` : ''}
+            <span class="text-gray-400 text-xs ml-auto">${l.latency_ms != null ? l.latency_ms + 'ms' : ''}</span>
+        </div>`;
+    }).join('') || '<div class="text-gray-400 text-sm">Waiting for first LLM call...</div>';
+
+    pollTimer = setTimeout(pollRunProgress, 2500);
+}
+
+function stopPolling(finalStatus) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+    document.getElementById('runProgressCard').classList.add('hidden');
+    document.getElementById('runNowBtn').disabled = false;
+}
+
 async function triggerRun() {
     if (!confirm('Trigger a generation run now? This will overwrite any pending sessions.')) return;
     const resp = await fetch('/api/auto-campaigns/run', { method: 'POST' });
-    const data = await resp.json();
-    alert(data.message);
-    setTimeout(loadPendingSessions, 3000);
+    await resp.json();
+    // Small delay then start polling
+    setTimeout(pollRunProgress, 1500);
 }
 
 async function loadCronHistory() {
@@ -123,10 +205,15 @@ async function loadCronHistory() {
         return;
     }
 
+    // If latest run is still running, start polling
+    if (runs[0].status === 'running') {
+        pollRunProgress();
+    }
+
     const statusColors = {
-        running: 'bg-yellow-100 text-yellow-700',
+        running:   'bg-yellow-100 text-yellow-700',
         completed: 'bg-green-100 text-green-700',
-        failed: 'bg-red-100 text-red-700',
+        failed:    'bg-red-100 text-red-700',
     };
 
     el.innerHTML = runs.slice(0, 5).map(r => `
