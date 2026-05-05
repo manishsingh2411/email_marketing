@@ -19,12 +19,14 @@ App runs at **http://localhost:8000**. Interactive API docs at **http://localhos
 
 ## Environment Configuration
 
-Copy and configure a `.env` file in the project root. Key variables:
+Create a `.env` file in the project root:
 
 ```
 DATABASE_URL=sqlite:///./data/marketing.db   # default
 SECRET_KEY=<fernet-key>                       # required to persist encrypted SMTP password across restarts
 APP_BASE_URL=http://127.0.0.1:8000            # used to build tracking pixel URLs in emails
+GEMINI_API_KEY=                               # required for LLM email generation
+SENTRY_DSN=                                   # optional — enables error monitoring via Sentry
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_USER=
@@ -37,7 +39,9 @@ SMTP_FROM=
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-SMTP settings can also be configured via the **Settings** page in the UI; they are stored encrypted in the DB using Fernet symmetric encryption (`settings_service.py`).
+**Important:** After creating or editing `.env`, restart the server — `uvicorn --reload` only watches Python files, not `.env`.
+
+SMTP settings can also be configured via the **Settings** page in the UI; stored encrypted in the DB using Fernet symmetric encryption.
 
 ## Architecture
 
@@ -53,35 +57,64 @@ Browser / API client
 
 The app is a server-rendered + REST hybrid: `routers/pages.py` serves Jinja2 HTML pages (`app/templates/`), while all other routers expose JSON APIs consumed by vanilla JS in the templates.
 
-### Scheduler
+### Auto-Campaign Flow
 
-APScheduler (`BackgroundScheduler`) is started on app startup in `lifespan()` (`main.py`). Jobs are persisted in the SQLite DB via `SQLAlchemyJobStore`, so scheduled campaigns survive restarts.
+The core flow is fully automated — no manual campaign creation:
 
-- `scheduler_service.schedule_campaign_job(campaign_id, run_date)` — registers a `date` trigger job
-- The job calls `send_campaign(campaign_id)` which runs in a background thread
-- Sending is batched: every `batch_size` (default 50) emails, the thread sleeps 1 second to avoid SMTP rate limits
+1. **Cron job** fires Mon & Thu at 9 AM IST (`scheduler_service._register_auto_campaign_cron`)
+2. `campaign_generation_service.run_generation(db)` iterates all customer segments (unique tags)
+3. For each segment, picks the next product via round-robin with cooldown (`_pick_next_product`)
+4. Calls LLM Generator → LLM Reviewer (two-step pipeline) to produce subject + HTML email
+5. Creates a `ReviewSession` with a 48-hour secure token and `ReviewSessionRecipient` rows
+6. Emails the owner a summary with review links (`review_service.notify_owner`)
+7. Owner reviews at `/review/{token}` — can edit subject/HTML inline, then approves
+8. Approval triggers `send_review_session(session_id)` as a background task (batched SMTP send)
+9. On successful dispatch, writes `ProductSendLog` to enforce the cooldown window
 
-### Campaign Lifecycle
+### LLM Pipeline
 
-`Campaign.status` transitions:
+Two sequential LLM calls per segment — no concurrency to avoid rate limits:
+- **Generator**: produces the initial email draft (`llm_service.generate_email`)
+- **Reviewer**: improves grammar, headline, CTA (`llm_service.review_email`)
+
+Provider is configurable (gemini / openai / anthropic) via Settings. API keys:
+- Gemini: read from `GEMINI_API_KEY` env var
+- OpenAI / Anthropic: stored in DB settings
+
+All LLM calls are logged to `LLMCallLog` table (prompt, response, tokens, latency, status).
+
+### Product Rotation
+
+`_pick_next_product(db, segment_tag, cooldown_weeks)`:
+- Queries `ProductSendLog` for products sent to this segment within the cooldown window
+- Picks the oldest-sent product not in cooldown; falls back to oldest overall if all are cooling down
+- Cooldown period is configurable in Settings (default 3 weeks)
+
+### ReviewSession Lifecycle
+
+`ReviewSession.status` transitions:
 ```
-draft → scheduled → sending → completed
-                            → failed
+generation_failed  (LLM call failed — owner notified, no email sent)
+pending_review     (awaiting owner approval)
+approved           (owner approved — send triggered)
+dispatching        (background send in progress)
+dispatched         (all recipients sent)
+partially_failed   (some recipients failed)
 ```
 
-Campaigns can only be edited in `draft`. Scheduling or "Send Now" assigns `CampaignRecipient` rows (one per active customer, optionally filtered by tag) and fires the APScheduler job. "Send Now" schedules 10 seconds in the future.
+When a new cron run fires, existing `pending_review` or `generation_failed` sessions for a segment are deleted and replaced. Sessions in `dispatching` or `dispatched` state are skipped.
 
 ### Email Sending
 
-`email_service.send_single_email()` handles each recipient. Before sending:
+`email_service.send_single_email()` handles each recipient:
 1. Injects a 1×1 tracking pixel `<img>` pointing to `/track/{tracking_id}.png`
-2. Scans HTML for `<img src="/static/uploads/...">` and converts them to inline CID attachments (so images render without external URLs)
+2. Scans HTML for `<img src="/static/uploads/...">` and converts to inline CID attachments
 
-SMTP uses STARTTLS on port 587. All SMTP credential values are stripped of non-ASCII characters before use.
+SMTP uses STARTTLS on port 587. All credential values are stripped of non-ASCII characters before use. Sending is batched (default 50/batch, 1s sleep between batches).
 
 ### Open Tracking
 
-`GET /track/{tracking_id}.png` — when an email client loads the pixel, `CampaignRecipient.status` is updated from `sent` → `opened` and `opened_at` is recorded. Returns a real 1×1 PNG with `no-cache` headers.
+`GET /track/{tracking_id}.png` — when an email client loads the pixel, `ReviewSessionRecipient.status` updates from `sent` → `opened` and `opened_at` is recorded. Returns a real 1×1 PNG with `no-cache` headers.
 
 ### Settings Encryption
 
@@ -89,18 +122,28 @@ SMTP uses STARTTLS on port 587. All SMTP credential values are stripped of non-A
 
 ### Customer Import
 
-`file_parser.parse_customer_file()` accepts CSV or XLSX uploads. Required columns: `name`, `email`. Optional: `tags` (comma-separated string, used for campaign audience filtering). Duplicate emails are skipped (no update); invalid emails are reported.
+`file_parser.parse_customer_file()` accepts CSV or XLSX uploads. Required columns: `name`, `email`. Optional: `tags` (comma-separated string — each unique tag becomes a segment). Duplicate emails are skipped; invalid emails are reported.
 
-### Key Files
+### Error Monitoring
+
+Sentry is integrated in `main.py` with FastAPI and Logging integrations. It activates only when `SENTRY_DSN` is set in `.env`. All unhandled exceptions are captured with full request context.
+
+## Key Files
 
 | File | Purpose |
 |---|---|
 | `app/models.py` | All SQLAlchemy models |
-| `app/schemas.py` | All Pydantic request/response schemas |
+| `app/schemas.py` | Pydantic request/response schemas |
 | `app/config.py` | Env vars and path constants |
-| `app/services/scheduler_service.py` | APScheduler setup and campaign send job |
+| `app/services/llm_service.py` | LLM calls (Gemini/OpenAI/Anthropic), prompt templates |
+| `app/services/campaign_generation_service.py` | Cron run logic, segment iteration, product rotation |
+| `app/services/review_service.py` | Review session helpers, owner notification email |
+| `app/services/scheduler_service.py` | APScheduler setup, cron registration, batched SMTP send |
 | `app/services/email_service.py` | SMTP sending with CID image embedding |
 | `app/services/settings_service.py` | DB-backed settings with Fernet encryption |
 | `app/services/file_parser.py` | CSV/XLSX customer import |
-| `app/routers/campaigns.py` | Full campaign CRUD + schedule/send/cancel/retry |
+| `app/routers/products.py` | Product CRUD + image upload/reorder |
+| `app/routers/auto_campaigns.py` | Cron trigger, run history, sessions, segments, sample generation |
+| `app/routers/review.py` | Review session load/edit/approve, customer send history |
 | `app/routers/tracking.py` | Email open tracking pixel |
+| `app/routers/pages.py` | Jinja2 page routes |

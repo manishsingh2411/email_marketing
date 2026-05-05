@@ -6,3 +6,4 @@ __pycache__/
 data/marketing.db
 *.db
 .DS_Store
+app/static/uploads/

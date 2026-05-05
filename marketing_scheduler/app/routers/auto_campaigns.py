@@ -16,6 +16,12 @@ class SampleRequest(BaseModel):
     segment_tag: str
 
 
+class SendTestRequest(BaseModel):
+    to_email: str
+    subject: str
+    html: str
+
+
 @router.post("/run")
 def trigger_run(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     """Manually trigger a generation run (runs in background)."""
@@ -75,6 +81,39 @@ def list_sessions(db: Session = Depends(get_db)):
         }
         for s in sessions
     ]
+
+
+@router.get("/segments")
+def list_segments(db: Session = Depends(get_db)):
+    """Return all unique segment tags derived from active customers."""
+    from app.services.campaign_generation_service import _get_all_segments
+    return _get_all_segments(db)
+
+
+@router.post("/sample/send-test")
+def send_test_email(data: SendTestRequest, db: Session = Depends(get_db)):
+    """Send generated sample email to a test address to verify rendering."""
+    from app.services import settings_service, email_service
+    settings = settings_service.get_all_settings(db)
+    smtp_config = {
+        "host": settings.get("smtp_host", ""),
+        "port": int(settings.get("smtp_port", 587) or 587),
+        "user": settings.get("smtp_user", ""),
+        "password": settings.get("smtp_password", ""),
+        "from_addr": settings.get("smtp_from", ""),
+    }
+    if not smtp_config["host"] or not smtp_config["user"]:
+        raise HTTPException(status_code=400, detail="SMTP is not configured. Go to Settings to set it up.")
+    success, error = email_service.send_single_email(
+        smtp_config=smtp_config,
+        to_email=data.to_email,
+        to_name=data.to_email,
+        subject=data.subject,
+        body_html=data.html,
+    )
+    if not success:
+        raise HTTPException(status_code=500, detail=error)
+    return {"status": "ok", "message": f"Test email sent to {data.to_email}"}
 
 
 @router.post("/sample")
