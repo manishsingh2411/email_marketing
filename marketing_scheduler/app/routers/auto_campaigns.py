@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import CronRunLog, ReviewSession
+from app.models import CronRunLog, ReviewSession, LLMCallLog
 from app.services import campaign_generation_service
 
 router = APIRouter(prefix="/api/auto-campaigns", tags=["auto-campaigns"])
@@ -104,6 +104,8 @@ def send_test_email(data: SendTestRequest, db: Session = Depends(get_db)):
     }
     if not smtp_config["host"] or not smtp_config["user"]:
         raise HTTPException(status_code=400, detail="SMTP is not configured. Go to Settings to set it up.")
+    import time
+    start = time.time()
     success, error = email_service.send_single_email(
         smtp_config=smtp_config,
         to_email=data.to_email,
@@ -111,6 +113,21 @@ def send_test_email(data: SendTestRequest, db: Session = Depends(get_db)):
         subject=data.subject,
         body_html=data.html,
     )
+    latency_ms = int((time.time() - start) * 1000)
+
+    log = LLMCallLog(
+        call_type="send_test",
+        provider="smtp",
+        model=smtp_config["host"],
+        prompt_text=f"To: {data.to_email}\nSubject: {data.subject}",
+        response_text="Email delivered successfully." if success else error,
+        latency_ms=latency_ms,
+        status="success" if success else "failed",
+        error_detail=error if not success else None,
+    )
+    db.add(log)
+    db.commit()
+
     if not success:
         raise HTTPException(status_code=500, detail=error)
     return {"status": "ok", "message": f"Test email sent to {data.to_email}"}

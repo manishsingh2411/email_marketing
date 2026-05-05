@@ -152,14 +152,16 @@ def _generate_for_segment(
     gen_api_key = _get_api_key(gen_provider, settings)
     rev_api_key = _get_api_key(rev_provider, settings)
 
-    # Build prompt snapshot for audit
+    # Build prompts upfront so they can be logged regardless of success/failure
     gen_user_prompt = llm_service.GENERATE_PROMPT_TEMPLATE.format(
         product_name=product.name,
         product_description=product.description,
         segment_tag=segment_tag,
         image_context=llm_service.build_image_context(product.images),
     )
-    prompt_snapshot = f"[System]\n{system_prompt}\n\n[User]\n{gen_user_prompt}"
+    _system = system_prompt or "You are an expert email marketing copywriter."
+    gen_full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{gen_user_prompt}"
+    prompt_snapshot = gen_full_prompt
 
     # Step 1: Generate
     try:
@@ -175,20 +177,22 @@ def _generate_for_segment(
         )
         _log_llm_call(
             db, cron_run_id, None, "generate",
-            gen_provider, gen_model, gen_user_prompt, f"{subject}\n---\n{html}",
+            gen_provider, gen_model, gen_full_prompt, f"Subject: {subject}\n---\n{html}",
             gen_tokens, gen_latency,
         )
     except Exception as e:
         logger.error(f"LLM generate failed for segment '{segment_tag}': {e}")
         _log_llm_call(
             db, cron_run_id, None, "generate",
-            gen_provider, gen_model, gen_user_prompt, "",
+            gen_provider, gen_model, gen_full_prompt, "",
             0, 0, status="failed", error_detail=str(e),
         )
         _create_failed_session(db, segment_tag, product, prompt_snapshot)
         return False
 
     # Step 2: Review
+    rev_user_prompt = llm_service.REVIEW_PROMPT_TEMPLATE.format(subject=subject, html=html)
+    rev_full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{rev_user_prompt}"
     try:
         subject, html, rev_tokens, rev_latency = llm_service.review_email(
             subject=subject,
@@ -198,11 +202,16 @@ def _generate_for_segment(
             model=rev_model,
             api_key=rev_api_key,
         )
+        _log_llm_call(
+            db, cron_run_id, None, "review",
+            rev_provider, rev_model, rev_full_prompt, f"Subject: {subject}\n---\n{html}",
+            rev_tokens, rev_latency,
+        )
     except Exception as e:
         logger.warning(f"LLM review failed for segment '{segment_tag}' — using draft: {e}")
         _log_llm_call(
             db, cron_run_id, None, "review",
-            rev_provider, rev_model, "", "",
+            rev_provider, rev_model, rev_full_prompt, "",
             0, 0, status="failed", error_detail=str(e),
         )
 
@@ -337,23 +346,38 @@ def generate_sample(
     model = settings.get("llm_generator_model", "gemini-2.0-flash")
     api_key = _get_api_key(provider, settings)
 
-    subject, html, tokens, latency_ms = llm_service.generate_email(
+    user_prompt = llm_service.GENERATE_PROMPT_TEMPLATE.format(
         product_name=product.name,
         product_description=product.description,
         segment_tag=segment_tag,
-        images=product.images,
-        system_prompt=system_prompt,
-        provider=provider,
-        model=model,
-        api_key=api_key,
+        image_context=llm_service.build_image_context(product.images),
     )
+    _system = system_prompt or "You are an expert email marketing copywriter."
+    full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{user_prompt}"
 
-    _log_llm_call(
-        db, None, None, "sample",
-        provider, model,
-        f"Segment: {segment_tag} | Product: {product.name}",
-        f"{subject}\n---\n{html}",
-        tokens, latency_ms,
-    )
+    try:
+        subject, html, tokens, latency_ms = llm_service.generate_email(
+            product_name=product.name,
+            product_description=product.description,
+            segment_tag=segment_tag,
+            images=product.images,
+            system_prompt=system_prompt,
+            provider=provider,
+            model=model,
+            api_key=api_key,
+        )
+        _log_llm_call(
+            db, None, None, "sample",
+            provider, model, full_prompt,
+            f"Subject: {subject}\n---\n{html}",
+            tokens, latency_ms,
+        )
+    except Exception as e:
+        _log_llm_call(
+            db, None, None, "sample",
+            provider, model, full_prompt, "",
+            0, 0, status="failed", error_detail=str(e),
+        )
+        raise
 
     return {"subject": subject, "html": html, "tokens_used": tokens, "latency_ms": latency_ms}
