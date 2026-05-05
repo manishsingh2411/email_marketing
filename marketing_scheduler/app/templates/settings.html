@@ -31,9 +31,12 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-600 mb-1">Password / App Password</label>
-                    <input type="password" name="smtp_password" value="{{ settings.smtp_password }}"
-                           placeholder="Enter password"
+                    <input type="password" name="smtp_password" value=""
+                           placeholder="{% if settings.smtp_password %}Leave blank to keep current password{% else %}Enter password{% endif %}"
                            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                    {% if settings.smtp_password %}
+                    <p class="text-xs text-green-600 mt-1">Password is saved. Enter a new one only if you want to change it.</p>
+                    {% endif %}
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-600 mb-1">From Address</label>

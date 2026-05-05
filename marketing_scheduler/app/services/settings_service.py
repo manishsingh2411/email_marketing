@@ -118,6 +118,7 @@ def update_settings(db: Session, data: dict):
         if is_secret:
             if cleaned and not cleaned.startswith("***"):
                 row.value = encrypt_value(cleaned)
+            # empty submission = keep existing value unchanged
         else:
             row.value = cleaned
     db.commit()
