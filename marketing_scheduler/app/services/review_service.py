@@ -121,7 +121,7 @@ def notify_owner(db: Session, sessions: list[ReviewSession]) -> bool:
 
     html = f"""
     <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
-        <h2 style="color:#1f2937;">MailScheduler — Review Ready</h2>
+        <h2 style="color:#1f2937;">MailScheduler - Review Ready</h2>
         <p>Hi {owner_name},</p>
         <p>{len(pending)} email batch(es) are ready for your review. Please review and approve each one to send to your customers.</p>
 
@@ -147,7 +147,7 @@ def notify_owner(db: Session, sessions: list[ReviewSession]) -> bool:
 
     try:
         msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"MailScheduler — {len(pending)} batch(es) ready for review"
+        msg["Subject"] = f"MailScheduler - {len(pending)} batch(es) ready for review"
         msg["From"] = settings["from_addr"] or settings["user"]
         msg["To"] = owner_email
         msg.attach(MIMEText(html, "html", "utf-8"))
