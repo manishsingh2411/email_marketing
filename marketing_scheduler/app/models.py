@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
-    Column, Integer, String, Text, Boolean, DateTime, ForeignKey
+    Column, Integer, String, Text, Boolean, DateTime, ForeignKey, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
 
@@ -56,6 +56,7 @@ class Product(Base):
     )
     send_logs = relationship("ProductSendLog", back_populates="product")
     review_sessions = relationship("ReviewSession", back_populates="product")
+    segment_maps = relationship("SegmentProductMap", back_populates="product", cascade="all, delete-orphan")
 
 
 class ProductImage(Base):
@@ -79,6 +80,18 @@ class ProductSendLog(Base):
     sent_at = Column(DateTime, default=ist_now)
 
     product = relationship("Product", back_populates="send_logs")
+
+
+class SegmentProductMap(Base):
+    __tablename__ = "segment_product_maps"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    segment_tag = Column(String(100), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+
+    product = relationship("Product", back_populates="segment_maps")
+
+    __table_args__ = (UniqueConstraint("segment_tag", "product_id", name="uq_segment_product"),)
 
 
 class ReviewSession(Base):

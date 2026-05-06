@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.models import (
-    Customer, Product, ProductSendLog,
+    Customer, Product, ProductSendLog, SegmentProductMap,
     ReviewSession, ReviewSessionRecipient,
     CronRunLog, LLMCallLog, ist_now, IST,
 )
@@ -61,6 +61,17 @@ def _pick_next_product(db: Session, segment_tag: str, cooldown_weeks: int) -> Pr
     )
     if not all_products:
         return None
+
+    # Restrict to mapped products if any mappings exist for this segment
+    mapped_ids = {
+        m.product_id for m in db.query(SegmentProductMap)
+        .filter(SegmentProductMap.segment_tag == segment_tag)
+        .all()
+    }
+    if mapped_ids:
+        all_products = [p for p in all_products if p.id in mapped_ids]
+        if not all_products:
+            return None
 
     cutoff = datetime.now(IST) - timedelta(weeks=cooldown_weeks)
     recent_ids = {

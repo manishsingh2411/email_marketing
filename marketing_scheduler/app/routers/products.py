@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.config import UPLOAD_DIR
 from app.database import get_db
-from app.models import Product, ProductImage
+from app.models import Product, ProductImage, SegmentProductMap
 from app.schemas import ProductCreate, ProductOut, ProductUpdate, ProductImageOut
 
 router = APIRouter(prefix="/api/products", tags=["products"])
@@ -166,6 +166,29 @@ def reorder_image(product_id: int, image_id: int, direction: str, db: Session = 
     )
     db.commit()
     return {"status": "ok"}
+
+
+@router.get("/{product_id}/segments")
+def get_product_segments(product_id: int, db: Session = Depends(get_db)):
+    """Return segment tags mapped to this product."""
+    maps = db.query(SegmentProductMap).filter(SegmentProductMap.product_id == product_id).all()
+    return [m.segment_tag for m in maps]
+
+
+@router.put("/{product_id}/segments")
+def set_product_segments(product_id: int, data: dict, db: Session = Depends(get_db)):
+    """Replace all segment mappings for this product."""
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    segments = data.get("segments", [])
+    db.query(SegmentProductMap).filter(SegmentProductMap.product_id == product_id).delete()
+    for tag in segments:
+        tag = tag.strip()
+        if tag:
+            db.add(SegmentProductMap(segment_tag=tag, product_id=product_id))
+    db.commit()
+    return {"status": "ok", "segments": segments}
 
 
 @router.delete("/{product_id}/images/{image_id}")
