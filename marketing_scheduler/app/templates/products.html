@@ -33,6 +33,7 @@
             <tr>
                 <th class="text-left px-5 py-3 text-gray-600 font-medium">Name</th>
                 <th class="text-left px-5 py-3 text-gray-600 font-medium">Description</th>
+                <th class="text-left px-5 py-3 text-gray-600 font-medium">Segments</th>
                 <th class="text-left px-5 py-3 text-gray-600 font-medium">Images</th>
                 <th class="text-left px-5 py-3 text-gray-600 font-medium">Added</th>
                 <th class="px-5 py-3"></th>
@@ -53,15 +54,20 @@ async function loadProducts() {
     const tbody = document.getElementById('productTableBody');
 
     if (!data.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="px-5 py-8 text-center text-gray-400">No products yet. Add one above.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-8 text-center text-gray-400">No products yet. Add one above.</td></tr>';
         return;
     }
 
     tbody.innerHTML = data.map(p => `
         <tr>
             <td class="px-5 py-3 font-medium text-gray-800">${p.name}</td>
-            <td class="px-5 py-3 text-gray-500 max-w-sm">
-                <span class="line-clamp-2">${p.description || '<span class="text-gray-300">—</span>'}</span>
+            <td class="px-5 py-3 text-gray-500 max-w-xs">
+                <span class="line-clamp-2">${p.description || '<span class="text-gray-300">-</span>'}</span>
+            </td>
+            <td class="px-5 py-3">
+                ${p.segments.length
+                    ? p.segments.map(s => `<span class="inline-block bg-indigo-100 text-indigo-700 text-xs px-2 py-0.5 rounded-full mr-1 mb-1">${s}</span>`).join('')
+                    : '<span class="text-xs text-gray-300">All</span>'}
             </td>
             <td class="px-5 py-3 text-gray-500">${p.images.length} image${p.images.length !== 1 ? 's' : ''}</td>
             <td class="px-5 py-3 text-gray-400 text-xs">${new Date(p.created_at).toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', day:'2-digit', month:'2-digit', year:'numeric'})}</td>

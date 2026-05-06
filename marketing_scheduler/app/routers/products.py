@@ -52,10 +52,15 @@ def _product_image_out(img: ProductImage) -> ProductImageOut:
 @router.get("", response_model=list[ProductOut])
 def list_products(db: Session = Depends(get_db)):
     products = db.query(Product).filter(Product.is_active == True).order_by(Product.created_at.desc()).all()  # noqa: E712
+    all_maps = db.query(SegmentProductMap).all()
+    segments_by_product: dict[int, list[str]] = {}
+    for m in all_maps:
+        segments_by_product.setdefault(m.product_id, []).append(m.segment_tag)
     result = []
     for p in products:
         out = ProductOut.model_validate(p)
         out.images = [_product_image_out(img) for img in p.images]
+        out.segments = sorted(segments_by_product.get(p.id, []))
         result.append(out)
     return result
 
@@ -80,6 +85,7 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Product not found")
     out = ProductOut.model_validate(product)
     out.images = [_product_image_out(img) for img in product.images]
+    out.segments = sorted(m.segment_tag for m in product.segment_maps)
     return out
 
 

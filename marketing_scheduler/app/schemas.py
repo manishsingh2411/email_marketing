@@ -94,6 +94,7 @@ class ProductOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     images: list[ProductImageOut] = []
+    segments: list[str] = []
 
     class Config:
         from_attributes = True
