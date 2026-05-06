@@ -91,6 +91,7 @@ async function loadDashboard() {
 
 async function loadPendingSessions() {
     const resp = await fetch('/api/auto-campaigns/sessions');
+    if (!resp.ok) return;
     const sessions = await resp.json();
     const el = document.getElementById('pendingSessions');
     const card = document.getElementById('pendingSessionsCard');
@@ -107,19 +108,28 @@ async function loadPendingSessions() {
         generation_failed: 'bg-red-100 text-red-700',
     };
 
-    el.innerHTML = pending.map(s => `
-        <div class="flex items-center justify-between px-6 py-4">
-            <div>
-                <span class="inline-block bg-indigo-100 text-indigo-700 text-xs font-medium px-2.5 py-0.5 rounded-full mr-2">${s.segment_tag}</span>
-                <span class="text-sm text-gray-600">Product ID: ${s.product_id}</span>
-                <span class="text-xs text-gray-400 ml-2">${s.recipient_count} recipients</span>
+    // Group by run — find the latest run token
+    const resp2 = await fetch('/api/auto-campaigns/runs?limit=5');
+    const runs = await resp2.json();
+    const latestRunWithToken = runs.find(r => r.review_token);
+
+    el.innerHTML = `
+        <div class="px-6 py-4">
+            <div class="flex flex-wrap gap-2 mb-3">
+                ${pending.map(s => `
+                    <div class="flex items-center gap-2">
+                        <span class="bg-indigo-100 text-indigo-700 text-xs font-medium px-2.5 py-1 rounded-full">${s.segment_tag}</span>
+                        <span class="text-xs text-gray-400">${s.recipient_count} recipients</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full font-medium ${statusColors[s.status] || 'bg-gray-100 text-gray-500'}">${s.status.replace(/_/g,' ').toUpperCase()}</span>
+                    </div>
+                `).join('<span class="text-gray-300">·</span>')}
             </div>
-            <div class="flex items-center gap-3">
-                <span class="text-xs px-2.5 py-0.5 rounded-full font-medium ${statusColors[s.status] || 'bg-gray-100 text-gray-500'}">${s.status.replace('_', ' ').toUpperCase()}</span>
-                ${s.review_token ? `<a href="/review/${s.review_token}" class="text-sm text-blue-500 hover:text-blue-700 font-medium">Review →</a>` : ''}
-            </div>
+            ${latestRunWithToken
+                ? `<a href="/review/run/${latestRunWithToken.review_token}" class="inline-block bg-green-600 text-white text-sm px-5 py-2 rounded-md hover:bg-green-700 font-medium">Review &amp; Approve All →</a>`
+                : '<span class="text-sm text-gray-400">Review link expired — run again to generate a new one.</span>'
+            }
         </div>
-    `).join('');
+    `;
 }
 
 // --- Run progress polling ---

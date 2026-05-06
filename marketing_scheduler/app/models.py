@@ -147,6 +147,8 @@ class CronRunLog(Base):
     segments_failed = Column(Integer, default=0)
     error_detail = Column(Text, nullable=True)
     completed_at = Column(DateTime, nullable=True)
+    review_token = Column(String(64), unique=True, nullable=True)
+    token_expires_at = Column(DateTime, nullable=True)
 
     llm_call_logs = relationship("LLMCallLog", back_populates="cron_run")
 

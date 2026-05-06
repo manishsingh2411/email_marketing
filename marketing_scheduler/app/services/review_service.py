@@ -8,7 +8,7 @@ import smtplib
 
 from sqlalchemy.orm import Session
 
-from app.models import ReviewSession, ReviewSessionRecipient, Customer, IST
+from app.models import ReviewSession, ReviewSessionRecipient, Customer, CronRunLog, IST
 from app.services import settings_service
 from app import config
 
@@ -71,8 +71,24 @@ def get_customer_send_history(db: Session, customer_id: int) -> list[dict]:
     return result
 
 
-def notify_owner(db: Session, sessions: list[ReviewSession]) -> bool:
-    """Send a notification email to the owner listing all pending review sessions."""
+def get_run_by_token(db: Session, token: str) -> CronRunLog | None:
+    return db.query(CronRunLog).filter(CronRunLog.review_token == token).first()
+
+
+def validate_run_token(run: CronRunLog | None) -> tuple[bool, str]:
+    if not run:
+        return False, "Review link not found or has expired."
+    if run.token_expires_at:
+        expires = run.token_expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=IST)
+        if datetime.now(IST) > expires:
+            return False, "This review link has expired."
+    return True, ""
+
+
+def notify_owner(db: Session, cron_run: CronRunLog) -> bool:
+    """Send a single notification email to the owner with one review link for the whole run."""
     settings = settings_service.get_smtp_config(db)
     all_settings = settings_service.get_all_settings(db)
 
@@ -87,8 +103,14 @@ def notify_owner(db: Session, sessions: list[ReviewSession]) -> bool:
         return False
 
     base_url = config.APP_BASE_URL.rstrip("/")
+    review_url = f"{base_url}/review/run/{cron_run.review_token}"
 
-    pending = [s for s in sessions if s.status == "pending_review" and s.review_token]
+    sessions = (
+        db.query(ReviewSession)
+        .filter(ReviewSession.run_date >= cron_run.run_date)
+        .all()
+    )
+    pending = [s for s in sessions if s.status == "pending_review"]
     failed = [s for s in sessions if s.status == "generation_failed"]
 
     rows_pending = "".join(
@@ -96,14 +118,11 @@ def notify_owner(db: Session, sessions: list[ReviewSession]) -> bool:
             <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">{s.segment_tag}</td>
             <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">{s.product.name if s.product else ''}</td>
             <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">{len(s.recipients)} recipients</td>
-            <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">
-                <a href="{base_url}/review/{s.review_token}" style="color:#2563eb;">Review →</a>
-            </td>
         </tr>"""
         for s in pending
     )
 
-    rows_failed = "".join(
+    failed_rows = "".join(
         f"""<tr>
             <td style="padding:8px 12px;border-bottom:1px solid #fecaca;color:#dc2626;">{s.segment_tag}</td>
             <td style="padding:8px 12px;border-bottom:1px solid #fecaca;color:#dc2626;">Generation failed</td>
@@ -115,32 +134,35 @@ def notify_owner(db: Session, sessions: list[ReviewSession]) -> bool:
     <h3 style="color:#dc2626;margin-top:24px;">Failed Segments ({len(failed)})</h3>
     <table style="width:100%;border-collapse:collapse;font-size:14px;background:#fef2f2;">
         <tr style="background:#fecaca;"><th style="padding:8px 12px;text-align:left;">Segment</th><th style="padding:8px 12px;text-align:left;">Reason</th></tr>
-        {rows_failed}
-    </table>
-    """ if failed else ""
+        {failed_rows}
+    </table>""" if failed else ""
 
     html = f"""
     <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;">
         <h2 style="color:#1f2937;">MailScheduler - Review Ready</h2>
         <p>Hi {owner_name},</p>
-        <p>{len(pending)} email batch(es) are ready for your review. Please review and approve each one to send to your customers.</p>
+        <p>{len(pending)} email batch(es) are ready for your review.</p>
 
-        <h3 style="color:#374151;">Pending Review ({len(pending)})</h3>
         <table style="width:100%;border-collapse:collapse;font-size:14px;">
             <tr style="background:#f3f4f6;">
                 <th style="padding:8px 12px;text-align:left;">Segment</th>
                 <th style="padding:8px 12px;text-align:left;">Product</th>
                 <th style="padding:8px 12px;text-align:left;">Recipients</th>
-                <th style="padding:8px 12px;text-align:left;">Action</th>
             </tr>
             {rows_pending}
         </table>
 
         {failed_section}
 
+        <div style="margin-top:24px;text-align:center;">
+            <a href="{review_url}"
+               style="background:#4f46e5;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:15px;">
+                Review &amp; Approve All
+            </a>
+        </div>
+
         <p style="margin-top:24px;color:#6b7280;font-size:13px;">
-            Review links expire in 48 hours. You can also view all pending sessions in the
-            <a href="{base_url}">MailScheduler dashboard</a>.
+            Link expires in 48 hours.
         </p>
     </div>
     """

@@ -48,6 +48,14 @@ def prompt_config_page(request: Request):
     return templates.TemplateResponse(request, "prompt_config.html", {"page_title": "LLM Config"})
 
 
+@router.get("/review/run/{token}")
+def review_run_page(token: str, request: Request):
+    return templates.TemplateResponse(
+        request, "review_run.html",
+        {"page_title": "Review Campaigns", "run_token": token},
+    )
+
+
 @router.get("/review/{token}")
 def review_session_page(token: str, request: Request):
     return templates.TemplateResponse(

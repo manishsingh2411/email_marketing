@@ -325,18 +325,14 @@ def run_generation(db: Session) -> CronRunLog:
     cron_log.segments_generated = generated
     cron_log.segments_failed = failed
     cron_log.completed_at = datetime.now(IST)
+    cron_log.review_token = secrets.token_urlsafe(32)
+    cron_log.token_expires_at = datetime.now(IST) + timedelta(hours=48)
     db.commit()
 
     logger.info(f"Generation run complete: {generated} generated, {failed} failed")
 
-    # Notify owner of all sessions created in this run
-    new_sessions = (
-        db.query(ReviewSession)
-        .filter(ReviewSession.run_date >= cron_log.run_date)
-        .all()
-    )
-    if new_sessions:
-        review_service.notify_owner(db, new_sessions)
+    if generated > 0 or failed > 0:
+        review_service.notify_owner(db, cron_log)
 
     return cron_log
 

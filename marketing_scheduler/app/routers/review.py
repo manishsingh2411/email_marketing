@@ -17,6 +17,81 @@ class ContentUpdate(BaseModel):
     html_content: str
 
 
+class BatchApproveRequest(BaseModel):
+    session_ids: list[int]
+
+
+@router.get("/run/{token}")
+def get_run_review(token: str, db: Session = Depends(get_db)):
+    run = review_service.get_run_by_token(db, token)
+    valid, reason = review_service.validate_run_token(run)
+    if not valid:
+        raise HTTPException(status_code=404, detail=reason)
+
+    sessions = (
+        db.query(ReviewSession)
+        .filter(ReviewSession.run_date >= run.run_date)
+        .order_by(ReviewSession.segment_tag)
+        .all()
+    )
+    return {
+        "run_id": run.id,
+        "run_date": run.run_date,
+        "expires_at": run.token_expires_at,
+        "sessions": [
+            {
+                "id": s.id,
+                "segment_tag": s.segment_tag,
+                "product_name": s.product.name if s.product else "",
+                "recipient_count": len(s.recipients),
+                "subject": s.subject,
+                "html_content": s.html_content,
+                "status": s.status,
+            }
+            for s in sessions
+        ],
+    }
+
+
+@router.put("/run/{token}/sessions/{session_id}")
+def update_run_session(token: str, session_id: int, data: ContentUpdate, db: Session = Depends(get_db)):
+    run = review_service.get_run_by_token(db, token)
+    valid, reason = review_service.validate_run_token(run)
+    if not valid:
+        raise HTTPException(status_code=400, detail=reason)
+    session = db.query(ReviewSession).filter(ReviewSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    review_service.update_session_content(db, session, data.subject, data.html_content)
+    return {"status": "ok"}
+
+
+@router.post("/run/{token}/approve")
+def approve_run_sessions(token: str, data: BatchApproveRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    run = review_service.get_run_by_token(db, token)
+    valid, reason = review_service.validate_run_token(run)
+    if not valid:
+        raise HTTPException(status_code=400, detail=reason)
+
+    approved = []
+    for session_id in data.session_ids:
+        session = db.query(ReviewSession).filter(
+            ReviewSession.id == session_id,
+            ReviewSession.status == "pending_review",
+        ).first()
+        if session:
+            review_service.approve_session(db, session)
+            background_tasks.add_task(send_review_session, session.id)
+            approved.append(session_id)
+
+    total_recipients = sum(
+        len(db.query(ReviewSession).filter(ReviewSession.id == sid).first().recipients)
+        for sid in approved
+        if db.query(ReviewSession).filter(ReviewSession.id == sid).first()
+    )
+    return {"status": "ok", "approved": len(approved), "message": f"Approved {len(approved)} segment(s). Emails dispatching to customers."}
+
+
 @router.get("/{token}")
 def get_review_session(token: str, db: Session = Depends(get_db)):
     session = review_service.get_session_by_token(db, token)

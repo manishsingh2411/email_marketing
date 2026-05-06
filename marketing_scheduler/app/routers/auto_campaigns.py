@@ -54,6 +54,7 @@ def list_runs(limit: int = 20, db: Session = Depends(get_db)):
             "segments_generated": r.segments_generated,
             "segments_failed": r.segments_failed,
             "completed_at": r.completed_at,
+            "review_token": r.review_token,
         }
         for r in runs
     ]

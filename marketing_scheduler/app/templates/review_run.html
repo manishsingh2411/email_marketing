@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% set active_page = "" %}
+
+{% block content %}
+<div id="invalidMsg" class="hidden bg-red-50 border border-red-200 rounded-lg p-8 text-center">
+    <p class="text-red-700 text-lg font-medium" id="invalidText"></p>
+</div>
+
+<div id="successMsg" class="hidden bg-green-50 border border-green-200 rounded-lg p-8 text-center">
+    <p class="text-green-700 text-2xl font-semibold mb-2">Approved!</p>
+    <p class="text-green-600" id="successDetail"></p>
+    <p class="text-gray-400 text-sm mt-4">Emails are being dispatched. You can close this tab.</p>
+</div>
+
+<div id="reviewContent" class="hidden">
+    <!-- Top bar -->
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5 mb-6 flex items-center justify-between">
+        <div>
+            <h2 class="text-lg font-semibold text-gray-800">Review Campaigns</h2>
+            <p class="text-sm text-gray-400 mt-0.5">
+                <span id="runDate"></span> &middot; Link expires <span id="expiresAt"></span>
+            </p>
+        </div>
+        <div class="flex items-center gap-4">
+            <label class="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+                <input type="checkbox" id="selectAll" onchange="toggleAll(this)" class="w-4 h-4 text-indigo-600 rounded">
+                Select all
+            </label>
+            <button onclick="approveSelected()"
+                    class="bg-green-600 text-white text-sm px-6 py-2.5 rounded-md hover:bg-green-700 transition font-medium">
+                Approve &amp; Send Selected
+            </button>
+        </div>
+    </div>
+
+    <div id="actionMsg" class="hidden rounded-md p-3 text-sm mb-4"></div>
+
+    <!-- Session cards -->
+    <div id="sessionCards" class="space-y-4"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const runToken = '{{ run_token }}';
+let runData = null;
+let saveTimers = {};
+
+function formatIST(dateStr) {
+    if (!dateStr) return '';
+    return new Date(dateStr).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit',
+        year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+    }) + ' IST';
+}
+
+async function loadRun() {
+    try {
+        const resp = await fetch(`/api/review/run/${runToken}`);
+        const data = await resp.json();
+        if (!resp.ok) {
+            document.getElementById('invalidText').textContent = data.detail || 'Invalid or expired link.';
+            document.getElementById('invalidMsg').classList.remove('hidden');
+            return;
+        }
+        runData = data;
+        renderCards(data);
+        document.getElementById('runDate').textContent = formatIST(data.run_date);
+        document.getElementById('expiresAt').textContent = formatIST(data.expires_at);
+        document.getElementById('reviewContent').classList.remove('hidden');
+    } catch (err) {
+        document.getElementById('invalidText').textContent = 'Failed to load review data.';
+        document.getElementById('invalidMsg').classList.remove('hidden');
+    }
+}
+
+function renderCards(data) {
+    const container = document.getElementById('sessionCards');
+    const pending = data.sessions.filter(s => s.status === 'pending_review');
+    const others = data.sessions.filter(s => s.status !== 'pending_review');
+
+    if (!data.sessions.length) {
+        container.innerHTML = '<div class="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-400">No sessions found for this run.</div>';
+        return;
+    }
+
+    container.innerHTML = [...pending, ...others].map(s => {
+        const isPending = s.status === 'pending_review';
+        const statusBadge = isPending
+            ? '<span class="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-medium">Pending Review</span>'
+            : `<span class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">${s.status.replace(/_/g,' ').toUpperCase()}</span>`;
+
+        return `
+        <div class="bg-white rounded-lg shadow-sm border ${isPending ? 'border-gray-200' : 'border-gray-100 opacity-60'} overflow-hidden" id="card-${s.id}">
+            <!-- Card header -->
+            <div class="px-5 py-4 flex items-center gap-4 border-b border-gray-100">
+                ${isPending ? `<input type="checkbox" class="session-checkbox w-4 h-4 text-indigo-600 rounded" data-id="${s.id}" onchange="updateSelectAll()">` : '<div class="w-4"></div>'}
+                <span class="bg-indigo-100 text-indigo-700 text-xs font-semibold px-2.5 py-1 rounded-full">${s.segment_tag}</span>
+                <span class="text-sm text-gray-700 font-medium">${s.product_name}</span>
+                <span class="text-xs text-gray-400">${s.recipient_count} recipients</span>
+                <div class="ml-auto flex items-center gap-3">
+                    ${statusBadge}
+                    <button onclick="toggleExpand(${s.id})" class="text-xs text-blue-500 hover:text-blue-700 font-medium" id="toggleBtn-${s.id}">
+                        Preview / Edit ▼
+                    </button>
+                </div>
+            </div>
+
+            <!-- Subject -->
+            <div class="px-5 py-3 border-b border-gray-100 flex items-center gap-3">
+                <span class="text-xs text-gray-400 w-14 shrink-0">Subject</span>
+                <input type="text" id="subject-${s.id}" value="${escHtml(s.subject)}"
+                       ${isPending ? '' : 'disabled'}
+                       oninput="scheduleSave(${s.id})"
+                       class="flex-1 text-sm border border-gray-200 rounded px-3 py-1.5 focus:ring-2 focus:ring-blue-500 outline-none ${isPending ? '' : 'bg-gray-50 text-gray-400'}">
+                <span id="saveIndicator-${s.id}" class="text-xs text-gray-400 hidden">Saving...</span>
+            </div>
+
+            <!-- Expandable: HTML editor + preview -->
+            <div id="expand-${s.id}" class="hidden">
+                <div class="grid grid-cols-2 divide-x divide-gray-100">
+                    <div class="p-4">
+                        <div class="text-xs text-gray-400 mb-2 font-medium uppercase">HTML</div>
+                        <textarea id="html-${s.id}" rows="16"
+                                  ${isPending ? '' : 'disabled'}
+                                  oninput="scheduleSave(${s.id}); updatePreview(${s.id})"
+                                  class="w-full border border-gray-200 rounded-md px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-blue-500 outline-none resize-none ${isPending ? '' : 'bg-gray-50 text-gray-400'}">${escHtml(s.html_content)}</textarea>
+                    </div>
+                    <div class="p-4">
+                        <div class="text-xs text-gray-400 mb-2 font-medium uppercase">Preview</div>
+                        <div class="border border-gray-200 rounded-md overflow-auto max-h-96 bg-gray-50">
+                            <iframe id="preview-${s.id}" class="w-full" style="min-height:300px;border:none;"></iframe>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
+
+    // Render previews for visible cards (none expanded by default)
+}
+
+function escHtml(str) {
+    return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function unescHtml(str) {
+    const d = document.createElement('div');
+    d.innerHTML = str;
+    return d.innerText;
+}
+
+function toggleExpand(sessionId) {
+    const el = document.getElementById(`expand-${sessionId}`);
+    const btn = document.getElementById(`toggleBtn-${sessionId}`);
+    const isHidden = el.classList.contains('hidden');
+    el.classList.toggle('hidden', !isHidden);
+    btn.textContent = isHidden ? 'Preview / Edit ▲' : 'Preview / Edit ▼';
+    if (isHidden) updatePreview(sessionId);
+}
+
+function updatePreview(sessionId) {
+    const html = document.getElementById(`html-${sessionId}`).value;
+    const frame = document.getElementById(`preview-${sessionId}`);
+    const doc = frame.contentDocument || frame.contentWindow.document;
+    doc.open(); doc.write(html); doc.close();
+    frame.style.height = (doc.body ? doc.body.scrollHeight + 32 : 300) + 'px';
+}
+
+function scheduleSave(sessionId) {
+    clearTimeout(saveTimers[sessionId]);
+    const ind = document.getElementById(`saveIndicator-${sessionId}`);
+    ind.classList.remove('hidden');
+    ind.textContent = 'Saving...';
+    saveTimers[sessionId] = setTimeout(() => saveSession(sessionId), 1000);
+}
+
+async function saveSession(sessionId) {
+    const subject = document.getElementById(`subject-${sessionId}`).value;
+    const html = document.getElementById(`html-${sessionId}`).value;
+    const ind = document.getElementById(`saveIndicator-${sessionId}`);
+    const resp = await fetch(`/api/review/run/${runToken}/sessions/${sessionId}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ subject, html_content: html }),
+    });
+    ind.textContent = resp.ok ? 'Saved' : 'Save failed';
+    setTimeout(() => ind.classList.add('hidden'), 2000);
+}
+
+function toggleAll(cb) {
+    document.querySelectorAll('.session-checkbox').forEach(c => c.checked = cb.checked);
+}
+
+function updateSelectAll() {
+    const all = document.querySelectorAll('.session-checkbox');
+    const checked = document.querySelectorAll('.session-checkbox:checked');
+    document.getElementById('selectAll').checked = all.length > 0 && all.length === checked.length;
+}
+
+async function approveSelected() {
+    const checked = Array.from(document.querySelectorAll('.session-checkbox:checked'));
+    if (!checked.length) {
+        alert('Select at least one segment to approve.');
+        return;
+    }
+    const sessionIds = checked.map(c => parseInt(c.dataset.id));
+    const names = sessionIds.map(id => {
+        const s = runData.sessions.find(s => s.id === id);
+        return s ? s.segment_tag : id;
+    });
+    if (!confirm(`Approve and send emails for: ${names.join(', ')}?`)) return;
+
+    const msg = document.getElementById('actionMsg');
+    msg.textContent = 'Approving...';
+    msg.className = 'rounded-md p-3 text-sm mb-4 bg-blue-50 text-blue-700 border border-blue-200';
+    msg.classList.remove('hidden');
+
+    const resp = await fetch(`/api/review/run/${runToken}/approve`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ session_ids: sessionIds }),
+    });
+    const data = await resp.json();
+
+    if (resp.ok) {
+        document.getElementById('reviewContent').classList.add('hidden');
+        document.getElementById('successDetail').textContent = data.message;
+        document.getElementById('successMsg').classList.remove('hidden');
+    } else {
+        msg.textContent = data.detail || 'Approval failed.';
+        msg.className = 'rounded-md p-3 text-sm mb-4 bg-red-50 text-red-700 border border-red-200';
+    }
+}
+
+loadRun();
+</script>
+{% endblock %}
