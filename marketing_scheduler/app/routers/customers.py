@@ -19,6 +19,11 @@ class CustomerCreate(BaseModel):
     tags: str = ""
 
 
+class CustomerUpdate(BaseModel):
+    name: str
+    tags: str = ""
+
+
 @router.post("", response_model=CustomerOut)
 def add_customer(data: CustomerCreate, db: Session = Depends(get_db)):
     name = data.name.strip()
@@ -86,6 +91,26 @@ def list_customers(
 def customer_count(db: Session = Depends(get_db)):
     total = db.query(Customer).filter(Customer.is_active == True).count()  # noqa: E712
     return {"count": total}
+
+
+@router.get("/{customer_id}", response_model=CustomerOut)
+def get_customer(customer_id: int, db: Session = Depends(get_db)):
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.is_active == True).first()  # noqa: E712
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return customer
+
+
+@router.put("/{customer_id}", response_model=CustomerOut)
+def update_customer(customer_id: int, data: CustomerUpdate, db: Session = Depends(get_db)):
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.is_active == True).first()  # noqa: E712
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    customer.name = data.name.strip()
+    customer.tags = data.tags.strip()
+    db.commit()
+    db.refresh(customer)
+    return customer
 
 
 @router.delete("/{customer_id}")
