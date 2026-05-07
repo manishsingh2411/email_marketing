@@ -26,6 +26,8 @@ DEFAULTS = {
     # Owner
     "owner_email": ("", False),
     "owner_name": ("", False),
+    "owner_email_2": ("", False),
+    "owner_name_2": ("", False),
     # LLM
     "llm_generator_provider": ("gemini", False),
     "llm_generator_model": ("gemini-2.0-flash", False),
@@ -33,6 +35,12 @@ DEFAULTS = {
     "llm_reviewer_model": ("gemini-1.5-pro", False),
     "product_cooldown_weeks": ("3", False),
     "llm_system_prompt": ("", False),
+    "llm_generate_prompt_template": ("", False),
+    "llm_review_prompt_template": ("", False),
+    # LLM API Keys (stored encrypted; Gemini key lives in .env)
+    "openai_api_key": ("", True),
+    "anthropic_api_key": ("", True),
+    "groq_api_key": ("", True),
 }
 
 
@@ -40,14 +48,26 @@ def _get_fernet() -> Fernet:
     global _fernet
     if _fernet is None:
         key = config.SECRET_KEY
-        if not key:
-            key = Fernet.generate_key().decode()
-            config.SECRET_KEY = key
+        if key:
+            try:
+                _fernet = Fernet(key.encode() if isinstance(key, str) else key)
+                return _fernet
+            except Exception:
+                print(
+                    f"[ERROR] SECRET_KEY in .env is not a valid Fernet key (got: {repr(key[:20])}...).\n"
+                    f"        Generating a temporary key — encrypted settings will NOT persist across restarts.\n"
+                    f"        Fix: replace SECRET_KEY in .env with a proper key:\n"
+                    f"        SECRET_KEY={Fernet.generate_key().decode()}"
+                )
+        else:
             print(
-                f"[WARNING] No SECRET_KEY in .env — generated a temporary one. "
-                f"Add this to your .env to persist encrypted settings:\n  SECRET_KEY={key}"
+                f"[WARNING] No SECRET_KEY in .env — generating a temporary one.\n"
+                f"        Add to .env to persist encrypted settings:\n"
+                f"        SECRET_KEY={Fernet.generate_key().decode()}"
             )
-        _fernet = Fernet(key.encode() if isinstance(key, str) else key)
+        key = Fernet.generate_key().decode()
+        config.SECRET_KEY = key
+        _fernet = Fernet(key.encode())
     return _fernet
 
 

@@ -49,6 +49,8 @@ class Product(Base):
     created_at = Column(DateTime, default=ist_now)
     updated_at = Column(DateTime, default=ist_now, onupdate=ist_now)
 
+    consulting_url = Column(String(500), default="")
+
     images = relationship(
         "ProductImage", back_populates="product",
         cascade="all, delete-orphan",
@@ -151,6 +153,18 @@ class CronRunLog(Base):
     token_expires_at = Column(DateTime, nullable=True)
 
     llm_call_logs = relationship("LLMCallLog", back_populates="cron_run")
+
+
+class ScheduledRunDate(Base):
+    __tablename__ = "scheduled_run_dates"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scheduled_date = Column(String(10), nullable=False, unique=True, index=True)  # "YYYY-MM-DD"
+    send_time = Column(String(5), nullable=False, default="09:00")  # "HH:MM" IST
+    # statuses: pending | triggered | skipped
+    status = Column(String(20), default="pending", index=True)
+    triggered_run_id = Column(Integer, ForeignKey("cron_run_logs.id"), nullable=True)
+    created_at = Column(DateTime, default=ist_now)
 
 
 class LLMCallLog(Base):

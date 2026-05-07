@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% set active_page = "schedule" %}
+
+{% block head %}
+<style>
+.cal-day {
+    width: 36px; height: 36px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s;
+    user-select: none;
+}
+.cal-day.selectable:hover { background: #e0e7ff; }
+.cal-day.selected  { background: #4f46e5; color: #fff; font-weight: 600; }
+.cal-day.selected:hover { background: #4338ca; }
+.cal-day.today     { box-shadow: 0 0 0 2px #4f46e5; }
+.cal-day.past      { color: #d1d5db; cursor: not-allowed; }
+.cal-day.triggered { background: #dcfce7; color: #166534; font-weight: 500; cursor: default; }
+.cal-day.empty     { cursor: default; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+
+    <!-- Header: controls -->
+    <div class="flex items-center gap-4 px-5 py-3 border-b border-gray-100 bg-gray-50">
+        <span class="text-xs font-medium text-gray-500 uppercase tracking-wide">Send Time (IST)</span>
+        <input type="time" id="sendTime" value="09:00"
+               class="border border-gray-300 rounded px-2 py-1 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+        <span class="text-xs text-gray-400">— all selected dates in this month will trigger at this time</span>
+        <div class="ml-auto flex items-center gap-3">
+            <span id="saveMsg" class="hidden text-sm"></span>
+            <button onclick="saveSchedule()"
+                    class="bg-indigo-600 text-white text-sm px-4 py-1.5 rounded-md hover:bg-indigo-700 transition font-medium">
+                Save Schedule
+            </button>
+        </div>
+    </div>
+
+    <!-- Body: calendar + upcoming side by side -->
+    <div class="flex gap-0 divide-x divide-gray-100">
+
+        <!-- Left: calendar -->
+        <div class="p-5 flex-shrink-0">
+            <!-- Month navigation -->
+            <div class="flex items-center justify-between mb-3">
+                <button onclick="changeMonth(-1)" id="prevBtn"
+                        class="text-xs text-gray-400 hover:text-gray-700 px-2 py-1 rounded hover:bg-gray-100 transition disabled:opacity-30 disabled:cursor-not-allowed">
+                    ← Prev
+                </button>
+                <span id="monthTitle" class="text-sm font-semibold text-gray-800 w-36 text-center"></span>
+                <button onclick="changeMonth(1)"
+                        class="text-xs text-gray-400 hover:text-gray-700 px-2 py-1 rounded hover:bg-gray-100 transition">
+                    Next →
+                </button>
+            </div>
+
+            <!-- Weekday headers -->
+            <div class="grid grid-cols-7 gap-0.5 mb-0.5">
+                {% for d in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] %}
+                <div class="w-9 text-center text-xs font-semibold text-gray-400 py-1">{{ d }}</div>
+                {% endfor %}
+            </div>
+
+            <!-- Date cells -->
+            <div id="calGrid" class="grid grid-cols-7 gap-0.5"></div>
+
+            <!-- Legend -->
+            <div class="flex items-center gap-4 mt-3 pt-3 border-t border-gray-100 text-xs text-gray-400">
+                <span class="flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded-full bg-indigo-600 inline-block"></span>Selected
+                </span>
+                <span class="flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded-full bg-green-100 border border-green-400 inline-block"></span>Triggered
+                </span>
+                <span class="flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded-full border-2 border-indigo-500 inline-block"></span>Today
+                </span>
+                <span class="flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded-full bg-gray-100 inline-block"></span>Past
+                </span>
+            </div>
+        </div>
+
+        <!-- Right: upcoming -->
+        <div class="p-5 flex-1 min-w-0">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Upcoming Scheduled Dates</p>
+            <div id="upcomingList" class="text-sm text-gray-400">Loading...</div>
+        </div>
+
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const MONTH_NAMES = ['January','February','March','April','May','June',
+                     'July','August','September','October','November','December'];
+
+let viewYear, viewMonth;
+let selectedDates = new Set();
+let triggeredDates = new Set();
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function dateStr(y, m, d) { return `${y}-${pad(m+1)}-${pad(d)}`; }
+function monthKey(y, m) { return `${y}-${pad(m+1)}`; }
+
+async function loadMonth(year, month) {
+    const key = monthKey(year, month);
+    const resp = await fetch(`/api/schedule?month=${key}`);
+    const rows = await resp.json();
+
+    selectedDates.clear();
+    triggeredDates.clear();
+    let timeFromData = null;
+    for (const r of rows) {
+        if (r.status === 'pending')   selectedDates.add(r.date);
+        if (r.status === 'triggered') triggeredDates.add(r.date);
+        if (!timeFromData) timeFromData = r.send_time;
+    }
+    if (timeFromData) document.getElementById('sendTime').value = timeFromData;
+    renderCalendar(year, month);
+}
+
+function renderCalendar(year, month) {
+    viewYear = year; viewMonth = month;
+    document.getElementById('monthTitle').textContent = `${MONTH_NAMES[month]} ${year}`;
+
+    const today = new Date();
+    const ty = today.getFullYear(), tm = today.getMonth(), td = today.getDate();
+    const todayFull = dateStr(ty, tm, td);
+
+    const firstDow    = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const isCurrentMonth = (year === ty && month === tm);
+    const isPastMonth    = year < ty || (year === ty && month < tm);
+
+    document.getElementById('prevBtn').disabled = isCurrentMonth;
+
+    let html = '';
+    for (let i = 0; i < firstDow; i++) html += `<div class="cal-day empty"></div>`;
+
+    for (let d = 1; d <= daysInMonth; d++) {
+        const ds = dateStr(year, month, d);
+        const isToday     = ds === todayFull;
+        const isPast      = isPastMonth || (isCurrentMonth && d < td);
+        const isTriggered = triggeredDates.has(ds);
+        const isSelected  = selectedDates.has(ds);
+
+        let cls = 'cal-day';
+        let onclick = '';
+        if (isTriggered) {
+            cls += ' triggered';
+        } else if (isPast) {
+            cls += ' past';
+        } else {
+            cls += ' selectable' + (isSelected ? ' selected' : '');
+            onclick = `onclick="toggleDate('${ds}')"`;
+        }
+        if (isToday) cls += ' today';
+        html += `<div class="${cls}" ${onclick} title="${ds}">${d}</div>`;
+    }
+    document.getElementById('calGrid').innerHTML = html;
+}
+
+function toggleDate(ds) {
+    selectedDates.has(ds) ? selectedDates.delete(ds) : selectedDates.add(ds);
+    renderCalendar(viewYear, viewMonth);
+}
+
+function changeMonth(delta) {
+    let m = viewMonth + delta, y = viewYear;
+    if (m > 11) { m = 0; y++; }
+    if (m < 0)  { m = 11; y--; }
+    const now = new Date();
+    if (y < now.getFullYear() || (y === now.getFullYear() && m < now.getMonth())) return;
+    loadMonth(y, m);
+    loadUpcoming();
+}
+
+async function saveSchedule() {
+    const msg = document.getElementById('saveMsg');
+    const sendTime = document.getElementById('sendTime').value;
+    msg.textContent = 'Saving...';
+    msg.className = 'text-sm text-gray-400';
+    msg.classList.remove('hidden');
+
+    const resp = await fetch('/api/schedule', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            month: monthKey(viewYear, viewMonth),
+            dates: Array.from(selectedDates).sort(),
+            send_time: sendTime,
+        }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+        const n = data.saved;
+        msg.textContent = n ? `Saved ${n} date${n > 1 ? 's' : ''} at ${sendTime} IST` : 'Schedule cleared';
+        msg.className = 'text-sm text-green-600 font-medium';
+        loadUpcoming();
+    } else {
+        msg.textContent = data.detail || 'Save failed';
+        msg.className = 'text-sm text-red-600';
+    }
+    setTimeout(() => msg.classList.add('hidden'), 4000);
+}
+
+async function loadUpcoming() {
+    const resp = await fetch('/api/schedule/upcoming');
+    if (!resp.ok) return;
+    const rows = await resp.json();
+    const el = document.getElementById('upcomingList');
+    if (!rows.length) {
+        el.innerHTML = '<span class="text-gray-400">No upcoming dates — select dates on the calendar and save.</span>';
+        return;
+    }
+    el.innerHTML = '<div class="flex flex-wrap gap-2">' +
+        rows.map(r => {
+            const d = new Date(r.date + 'T00:00:00');
+            const label = d.toLocaleDateString('en-IN', {weekday:'short', day:'2-digit', month:'short'});
+            return `<div class="flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 rounded-md px-2.5 py-1.5">
+                        <span class="text-indigo-700 text-xs font-medium">${label}</span>
+                        <span class="text-indigo-400 text-xs">${r.send_time}</span>
+                    </div>`;
+        }).join('') + '</div>';
+}
+
+(function init() {
+    const now = new Date();
+    loadMonth(now.getFullYear(), now.getMonth());
+    loadUpcoming();
+})();
+</script>
+{% endblock %}

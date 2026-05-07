@@ -2,10 +2,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-import smtplib
-
 from sqlalchemy.orm import Session
 
 from app.models import ReviewSession, ReviewSessionRecipient, Customer, CronRunLog, IST
@@ -89,16 +85,18 @@ def validate_run_token(run: CronRunLog | None) -> tuple[bool, str]:
 
 def notify_owner(db: Session, cron_run: CronRunLog) -> bool:
     """Send a single notification email to the owner with one review link for the whole run."""
-    settings = settings_service.get_smtp_config(db)
     all_settings = settings_service.get_all_settings(db)
+    smtp_config = settings_service.get_smtp_config(db)
 
     owner_email = all_settings.get("owner_email", "").strip()
     owner_name = all_settings.get("owner_name", "Owner").strip() or "Owner"
+    owner_email_2 = all_settings.get("owner_email_2", "").strip()
+    owner_name_2 = all_settings.get("owner_name_2", "").strip() or owner_name
 
     if not owner_email:
         logger.warning("Owner email not configured — skipping notification")
         return False
-    if not settings["host"] or not settings["user"]:
+    if not smtp_config["host"] or not smtp_config["user"]:
         logger.warning("SMTP not configured — skipping owner notification")
         return False
 
@@ -167,22 +165,25 @@ def notify_owner(db: Session, cron_run: CronRunLog) -> bool:
     </div>
     """
 
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"MailScheduler - {len(pending)} batch(es) ready for review"
-        msg["From"] = settings["from_addr"] or settings["user"]
-        msg["To"] = owner_email
-        msg.attach(MIMEText(html, "html", "utf-8"))
+    from app.services.email_service import send_single_email
+    subject = f"MailScheduler - {len(pending)} batch(es) ready for review"
 
-        with smtplib.SMTP(settings["host"], settings["port"], timeout=30) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(settings["user"], settings["password"])
-            server.send_message(msg)
+    recipients = [(owner_email, owner_name)]
+    if owner_email_2:
+        recipients.append((owner_email_2, owner_name_2))
 
-        logger.info(f"Owner notification sent to {owner_email}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to send owner notification: {e}")
-        return False
+    overall_success = True
+    for to_email, to_name in recipients:
+        success, error = send_single_email(
+            smtp_config=smtp_config,
+            to_email=to_email,
+            to_name=to_name,
+            subject=subject,
+            body_html=html,
+        )
+        if success:
+            logger.info(f"Owner notification sent to {to_email}")
+        else:
+            logger.error(f"Failed to send owner notification to {to_email}: {error}")
+            overall_success = False
+    return overall_success

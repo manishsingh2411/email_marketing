@@ -27,7 +27,7 @@ if SENTRY_DSN:
         traces_sample_rate=0.1,
     )
 
-from app.database import init_db, SessionLocal
+from app.database import init_db, run_migrations, SessionLocal
 from app.routers import pages
 from app.routers import settings as settings_router
 from app.routers import customers as customers_router
@@ -37,6 +37,7 @@ from app.routers import products as products_router
 from app.routers import auto_campaigns as auto_campaigns_router
 from app.routers import review as review_router
 from app.routers import logs as logs_router
+from app.routers import schedule as schedule_router
 from app.services import settings_service
 from app.services.scheduler_service import start_scheduler, shutdown_scheduler
 
@@ -44,6 +45,7 @@ from app.services.scheduler_service import start_scheduler, shutdown_scheduler
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    run_migrations()
     db = SessionLocal()
     try:
         settings_service.seed_defaults(db)
@@ -72,3 +74,4 @@ app.include_router(products_router.router)
 app.include_router(auto_campaigns_router.router)
 app.include_router(review_router.router)
 app.include_router(logs_router.router)
+app.include_router(schedule_router.router)

@@ -84,6 +84,18 @@ def list_sessions(db: Session = Depends(get_db)):
     ]
 
 
+@router.delete("/sessions/{session_id}")
+def delete_session(session_id: int, db: Session = Depends(get_db)):
+    session = db.query(ReviewSession).filter(ReviewSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.status in ("dispatching", "approved"):
+        raise HTTPException(status_code=400, detail="Cannot delete an active session")
+    db.delete(session)
+    db.commit()
+    return {"status": "ok"}
+
+
 @router.get("/segments")
 def list_segments(db: Session = Depends(get_db)):
     """Return all unique segment tags derived from active customers."""

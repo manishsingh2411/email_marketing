@@ -86,9 +86,28 @@ function renderCards(data) {
 
     container.innerHTML = [...pending, ...others].map(s => {
         const isPending = s.status === 'pending_review';
-        const statusBadge = isPending
-            ? '<span class="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-medium">Pending Review</span>'
-            : `<span class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-medium">${s.status.replace(/_/g,' ').toUpperCase()}</span>`;
+        const isSent = s.status === 'dispatched' || s.status === 'partially_failed';
+
+        const statusColors = {
+            pending_review:    'bg-orange-100 text-orange-700',
+            generation_failed: 'bg-red-100 text-red-700',
+            dispatched:        'bg-green-100 text-green-700',
+            partially_failed:  'bg-yellow-100 text-yellow-700',
+            dispatching:       'bg-blue-100 text-blue-700',
+            approved:          'bg-indigo-100 text-indigo-700',
+        };
+        const statusBadge = `<span class="text-xs px-2 py-0.5 rounded-full font-medium ${statusColors[s.status] || 'bg-gray-100 text-gray-500'}">${s.status.replace(/_/g,' ').toUpperCase()}</span>`;
+
+        const deliveryRow = isSent ? `
+            <div class="px-5 py-2 border-b border-gray-100 flex items-center gap-6 bg-gray-50 text-sm">
+                <span class="text-xs text-gray-400 w-14 shrink-0">Delivery</span>
+                <span class="flex items-center gap-1.5 text-green-700 font-medium">
+                    <span class="w-2 h-2 rounded-full bg-green-500 inline-block"></span>${s.sent_count} sent
+                </span>
+                ${s.opened_count > 0 ? `<span class="flex items-center gap-1.5 text-blue-600"><span class="w-2 h-2 rounded-full bg-blue-400 inline-block"></span>${s.opened_count} opened</span>` : ''}
+                ${s.failed_count > 0 ? `<span class="flex items-center gap-1.5 text-red-500"><span class="w-2 h-2 rounded-full bg-red-400 inline-block"></span>${s.failed_count} failed</span>` : ''}
+                <span class="text-gray-400 text-xs ml-auto">${s.recipient_count} total recipients</span>
+            </div>` : '';
 
         return `
         <div class="bg-white rounded-lg shadow-sm border ${isPending ? 'border-gray-200' : 'border-gray-100 opacity-60'} overflow-hidden" id="card-${s.id}">
@@ -105,6 +124,8 @@ function renderCards(data) {
                     </button>
                 </div>
             </div>
+
+            ${deliveryRow}
 
             <!-- Subject -->
             <div class="px-5 py-3 border-b border-gray-100 flex items-center gap-3">

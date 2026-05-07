@@ -28,26 +28,29 @@ def get_scheduler() -> BackgroundScheduler:
     return scheduler
 
 
-def _register_auto_campaign_cron(s: BackgroundScheduler):
+def _register_schedule_check(s: BackgroundScheduler):
     s.add_job(
-        run_auto_campaign_generation,
-        trigger="cron",
-        day_of_week="mon,thu",
-        hour=9,
-        minute=0,
-        timezone="Asia/Kolkata",
-        id="auto_campaign_generation",
+        check_scheduled_runs,
+        trigger="interval",
+        minutes=5,
+        id="scheduled_runs_check",
         replace_existing=True,
-        misfire_grace_time=3600,
+        misfire_grace_time=300,
     )
-    logger.info("Auto campaign cron registered (Mon & Thu 09:00 IST)")
+    logger.info("Scheduled runs check registered (every 5 min)")
 
 
 def start_scheduler():
     s = get_scheduler()
     if not s.running:
         s.start()
-        _register_auto_campaign_cron(s)
+        # Remove the old hardcoded Mon/Thu cron if it's still stored in the job store
+        try:
+            s.remove_job("auto_campaign_generation")
+            logger.info("Removed legacy Mon/Thu cron job")
+        except Exception:
+            pass
+        _register_schedule_check(s)
         logger.info("APScheduler started")
 
 
@@ -164,6 +167,37 @@ def _notify_owner_of_failures(db, session: ReviewSession, sent: int, failed: int
     from app.services.review_service import notify_owner
     # Re-use notify_owner with a synthetic failed session for the failure report
     logger.info(f"Notifying owner of {failed} failed sends for session {session.id}")
+
+
+def check_scheduled_runs():
+    """Polling job: trigger generation if a scheduled date's send_time has arrived."""
+    from datetime import date as date_type
+    from app.models import ScheduledRunDate
+
+    today_str = date_type.today().strftime("%Y-%m-%d")
+    now_time = datetime.now(IST).strftime("%H:%M")
+
+    db = SessionLocal()
+    try:
+        scheduled = (
+            db.query(ScheduledRunDate)
+            .filter(
+                ScheduledRunDate.scheduled_date == today_str,
+                ScheduledRunDate.status == "pending",
+                ScheduledRunDate.send_time <= now_time,
+            )
+            .first()
+        )
+        if not scheduled:
+            return
+        logger.info(f"Triggering scheduled run for {today_str} (time: {scheduled.send_time})")
+        scheduled.status = "triggered"
+        db.commit()
+        run_auto_campaign_generation()
+    except Exception as e:
+        logger.exception(f"Scheduled runs check failed: {e}")
+    finally:
+        db.close()
 
 
 def run_auto_campaign_generation():

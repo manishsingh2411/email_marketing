@@ -4,36 +4,104 @@
 {% block content %}
 <!-- System Prompt -->
 <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
-    <h3 class="text-lg font-semibold text-gray-700 mb-1">LLM System Prompt</h3>
-    <p class="text-sm text-gray-400 mb-4">Defines the tone, style, and constraints for all generated emails. Leave blank to use the default copywriter persona.</p>
+    <div class="flex items-center justify-between mb-1">
+        <h3 class="text-lg font-semibold text-gray-700">System Prompt</h3>
+        <span class="text-xs text-gray-400">Sent as the "system" role — sets tone, style, constraints</span>
+    </div>
+    <p class="text-xs text-gray-400 mb-3">Leave blank to use the built-in default: <code class="bg-gray-100 px-1 rounded">You are an expert email marketing copywriter.</code></p>
 
-    <textarea id="systemPrompt" rows="6"
-              placeholder="e.g. You are an expert email marketing copywriter for Indian small businesses. Write in simple English with a warm, professional tone. Always include a clear call to action."
-              class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none font-mono"></textarea>
+    <textarea id="systemPrompt" rows="4"
+              placeholder="e.g. You are an email marketing copywriter for Indian small businesses. Write crisp, scannable emails with short bullet points, bold headers, and a clear CTA. Be warm but concise."
+              class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y font-mono"></textarea>
 
     <div class="mt-3 flex items-center gap-3">
         <button onclick="savePrompt()"
-                class="bg-blue-600 text-white text-sm px-5 py-2.5 rounded-md hover:bg-blue-700 transition font-medium">
-            Save Prompt
+                class="bg-blue-600 text-white text-sm px-4 py-2 rounded-md hover:bg-blue-700 transition font-medium">
+            Save
         </button>
         <span id="saveStatus" class="text-sm text-gray-400 hidden"></span>
     </div>
 </div>
 
-<!-- LLM Settings Summary -->
+<!-- Generate Prompt Template -->
 <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
-    <h3 class="text-lg font-semibold text-gray-700 mb-3">Active LLM Configuration</h3>
-    <div class="grid grid-cols-2 gap-4 text-sm">
-        <div class="bg-gray-50 rounded-md p-3">
-            <div class="text-xs text-gray-400 mb-1">Generator</div>
-            <div id="generatorInfo" class="font-medium text-gray-700">Loading...</div>
+    <div class="flex items-center justify-between mb-1">
+        <h3 class="text-lg font-semibold text-gray-700">Generate Prompt <span class="text-sm font-normal text-gray-400">(User message — what to write)</span></h3>
+        <button onclick="resetPrompt('generate')" class="text-xs text-gray-400 hover:text-red-500">Reset to default</button>
+    </div>
+    <p class="text-xs text-gray-400 mb-2">Available variables: <code class="bg-gray-100 px-1 rounded">{product_name}</code> <code class="bg-gray-100 px-1 rounded">{product_description}</code> <code class="bg-gray-100 px-1 rounded">{segment_tag}</code> <code class="bg-gray-100 px-1 rounded">{variation_angle}</code> <code class="bg-gray-100 px-1 rounded">{image_context}</code> <code class="bg-gray-100 px-1 rounded">{cta_instruction}</code></p>
+
+    <textarea id="generatePrompt" rows="18"
+              class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y font-mono"></textarea>
+
+    <div class="mt-3 flex items-center gap-3">
+        <button onclick="saveGeneratePrompt()"
+                class="bg-blue-600 text-white text-sm px-4 py-2 rounded-md hover:bg-blue-700 transition font-medium">
+            Save
+        </button>
+        <span id="generateSaveStatus" class="text-sm text-gray-400 hidden"></span>
+    </div>
+</div>
+
+<!-- Review Prompt Template -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <div class="flex items-center justify-between mb-1">
+        <h3 class="text-lg font-semibold text-gray-700">Review Prompt <span class="text-sm font-normal text-gray-400">(User message — how to improve the draft)</span></h3>
+        <button onclick="resetPrompt('review')" class="text-xs text-gray-400 hover:text-red-500">Reset to default</button>
+    </div>
+    <p class="text-xs text-gray-400 mb-2">Available variables: <code class="bg-gray-100 px-1 rounded">{subject}</code> <code class="bg-gray-100 px-1 rounded">{html}</code></p>
+
+    <textarea id="reviewPrompt" rows="12"
+              class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y font-mono"></textarea>
+
+    <div class="mt-3 flex items-center gap-3">
+        <button onclick="saveReviewPrompt()"
+                class="bg-blue-600 text-white text-sm px-4 py-2 rounded-md hover:bg-blue-700 transition font-medium">
+            Save
+        </button>
+        <span id="reviewSaveStatus" class="text-sm text-gray-400 hidden"></span>
+    </div>
+</div>
+
+<!-- LLM Settings Summary + Quick Switch -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-semibold text-gray-700">LLM Provider</h3>
+        <span id="llmSaveStatus" class="text-xs text-gray-400 hidden"></span>
+    </div>
+    <div class="grid grid-cols-2 gap-4">
+        <div>
+            <label class="block text-xs text-gray-400 mb-1">Generator Provider</label>
+            <select id="llmGenProvider" onchange="updateModelPlaceholder('gen'); saveLlmConfig()"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                <option value="gemini">Gemini</option>
+                <option value="groq">Groq</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+            </select>
         </div>
-        <div class="bg-gray-50 rounded-md p-3">
-            <div class="text-xs text-gray-400 mb-1">Reviewer</div>
-            <div id="reviewerInfo" class="font-medium text-gray-700">Loading...</div>
+        <div>
+            <label class="block text-xs text-gray-400 mb-1">Generator Model</label>
+            <input type="text" id="llmGenModel" onchange="saveLlmConfig()"
+                   class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+        </div>
+        <div>
+            <label class="block text-xs text-gray-400 mb-1">Reviewer Provider</label>
+            <select id="llmRevProvider" onchange="updateModelPlaceholder('rev'); saveLlmConfig()"
+                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                <option value="gemini">Gemini</option>
+                <option value="groq">Groq</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+            </select>
+        </div>
+        <div>
+            <label class="block text-xs text-gray-400 mb-1">Reviewer Model</label>
+            <input type="text" id="llmRevModel" onchange="saveLlmConfig()"
+                   class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
         </div>
     </div>
-    <p class="text-xs text-gray-400 mt-3">Change provider and model in <a href="/settings" class="text-blue-500 hover:underline">Settings</a>.</p>
+    <p class="text-xs text-gray-400 mt-3">API keys for Groq / OpenAI / Anthropic are set in <a href="/settings" class="text-blue-500 hover:underline">Settings</a>.</p>
 </div>
 
 <!-- Sample Generator -->
@@ -93,15 +161,102 @@
 
 {% block scripts %}
 <script>
+const DEFAULT_MODELS = {
+    gemini: { gen: 'gemini-2.0-flash', rev: 'gemini-1.5-pro' },
+    groq:   { gen: 'llama-3.3-70b-versatile', rev: 'llama-3.3-70b-versatile' },
+    openai: { gen: 'gpt-4o-mini', rev: 'gpt-4o-mini' },
+    anthropic: { gen: 'claude-haiku-4-5-20251001', rev: 'claude-haiku-4-5-20251001' },
+};
+
+function updateModelPlaceholder(role) {
+    const provEl = document.getElementById(role === 'gen' ? 'llmGenProvider' : 'llmRevProvider');
+    const modelEl = document.getElementById(role === 'gen' ? 'llmGenModel' : 'llmRevModel');
+    const defaults = DEFAULT_MODELS[provEl.value] || {};
+    modelEl.placeholder = defaults[role] || '';
+}
+
+async function saveLlmConfig() {
+    const status = document.getElementById('llmSaveStatus');
+    const resp = await fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            llm_generator_provider: document.getElementById('llmGenProvider').value,
+            llm_generator_model: document.getElementById('llmGenModel').value,
+            llm_reviewer_provider: document.getElementById('llmRevProvider').value,
+            llm_reviewer_model: document.getElementById('llmRevModel').value,
+        }),
+    });
+    status.classList.remove('hidden');
+    status.textContent = resp.ok ? 'Saved' : 'Save failed';
+    status.className = resp.ok ? 'text-xs text-green-600' : 'text-xs text-red-600';
+    setTimeout(() => status.classList.add('hidden'), 2500);
+}
+
+let defaultPrompts = { generate: '', review: '' };
+
 async function loadSettings() {
-    const resp = await fetch('/api/settings');
-    const s = await resp.json();
+    const [settingsResp, defaultsResp] = await Promise.all([
+        fetch('/api/settings'),
+        fetch('/api/settings/prompt-defaults'),
+    ]);
+    const s = await settingsResp.json();
+    defaultPrompts = await defaultsResp.json();
+
     document.getElementById('systemPrompt').value = s.llm_system_prompt || '';
-    document.getElementById('generatorInfo').textContent = `${s.llm_generator_provider} / ${s.llm_generator_model}`;
-    document.getElementById('reviewerInfo').textContent = `${s.llm_reviewer_provider} / ${s.llm_reviewer_model}`;
+    document.getElementById('generatePrompt').value = s.llm_generate_prompt_template || defaultPrompts.generate;
+    document.getElementById('reviewPrompt').value = s.llm_review_prompt_template || defaultPrompts.review;
+
+    const genProv = document.getElementById('llmGenProvider');
+    const revProv = document.getElementById('llmRevProvider');
+    genProv.value = s.llm_generator_provider || 'gemini';
+    revProv.value = s.llm_reviewer_provider || 'gemini';
+    document.getElementById('llmGenModel').value = s.llm_generator_model || '';
+    document.getElementById('llmRevModel').value = s.llm_reviewer_model || '';
+    updateModelPlaceholder('gen');
+    updateModelPlaceholder('rev');
+
     if (s.owner_email) {
         document.getElementById('testEmail').value = s.owner_email;
     }
+}
+
+function showSaveStatus(elId, ok) {
+    const el = document.getElementById(elId);
+    el.classList.remove('hidden');
+    el.textContent = ok ? 'Saved' : 'Save failed';
+    el.className = ok ? 'text-sm text-green-600' : 'text-sm text-red-600';
+    setTimeout(() => el.classList.add('hidden'), 2500);
+}
+
+async function saveGeneratePrompt() {
+    const resp = await fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ llm_generate_prompt_template: document.getElementById('generatePrompt').value }),
+    });
+    showSaveStatus('generateSaveStatus', resp.ok);
+}
+
+async function saveReviewPrompt() {
+    const resp = await fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ llm_review_prompt_template: document.getElementById('reviewPrompt').value }),
+    });
+    showSaveStatus('reviewSaveStatus', resp.ok);
+}
+
+function resetPrompt(which) {
+    if (!confirm(`Reset ${which} prompt to the built-in default?`)) return;
+    const elId = which === 'generate' ? 'generatePrompt' : 'reviewPrompt';
+    const statusId = which === 'generate' ? 'generateSaveStatus' : 'reviewSaveStatus';
+    document.getElementById(elId).value = defaultPrompts[which];
+    fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ [which === 'generate' ? 'llm_generate_prompt_template' : 'llm_review_prompt_template']: '' }),
+    }).then(r => showSaveStatus(statusId, r.ok));
 }
 
 async function loadProducts() {
@@ -135,24 +290,12 @@ async function loadSegments() {
 }
 
 async function savePrompt() {
-    const prompt = document.getElementById('systemPrompt').value;
-    const status = document.getElementById('saveStatus');
-
     const resp = await fetch('/api/settings', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ llm_system_prompt: prompt }),
+        body: JSON.stringify({ llm_system_prompt: document.getElementById('systemPrompt').value }),
     });
-
-    status.classList.remove('hidden');
-    if (resp.ok) {
-        status.textContent = 'Saved';
-        status.className = 'text-sm text-green-600';
-    } else {
-        status.textContent = 'Save failed';
-        status.className = 'text-sm text-red-600';
-    }
-    setTimeout(() => status.classList.add('hidden'), 3000);
+    showSaveStatus('saveStatus', resp.ok);
 }
 
 async function generateSample() {

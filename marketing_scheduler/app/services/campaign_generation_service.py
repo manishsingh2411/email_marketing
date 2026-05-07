@@ -25,6 +25,8 @@ def _get_api_key(provider: str, settings: dict) -> str:
         return settings.get("openai_api_key", "")
     if provider == "anthropic":
         return settings.get("anthropic_api_key", "")
+    if provider == "groq":
+        return settings.get("groq_api_key", "")
     return ""
 
 
@@ -138,10 +140,11 @@ def _delete_pending_session(db: Session, segment_tag: str) -> bool:
     )
     if not existing:
         return False
-    if existing.status in ("dispatching", "dispatched"):
-        logger.info(f"Segment '{segment_tag}' has active/completed send — skipping")
+    if existing.status in ("dispatching", "approved"):
+        # Actively sending or just approved — don't interrupt
+        logger.info(f"Segment '{segment_tag}' has an active send in progress — skipping")
         return True
-    # Delete the stale session (cascade deletes recipients)
+    # Delete the stale session so a fresh one can be generated
     db.delete(existing)
     db.commit()
     return False
@@ -154,6 +157,8 @@ def _generate_for_segment(
     settings: dict,
     cron_run_id: int,
     system_prompt: str,
+    generate_template: str = "",
+    review_template: str = "",
 ) -> bool:
     """Generate email and create ReviewSession for one segment. Returns True on success."""
     gen_provider = settings.get("llm_generator_provider", "gemini")
@@ -163,20 +168,22 @@ def _generate_for_segment(
     gen_api_key = _get_api_key(gen_provider, settings)
     rev_api_key = _get_api_key(rev_provider, settings)
 
-    # Build prompts upfront so they can be logged regardless of success/failure
-    gen_user_prompt = llm_service.GENERATE_PROMPT_TEMPLATE.format(
+    _system = system_prompt or "You are an expert email marketing copywriter."
+    # Build prompt upfront for failure logging; generate_email returns the actual prompt used
+    gen_user_prompt_preview = llm_service.build_generate_prompt(
         product_name=product.name,
         product_description=product.description,
         segment_tag=segment_tag,
-        image_context=llm_service.build_image_context(product.images),
+        images=product.images,
+        consulting_url=product.consulting_url or "",
+        template=generate_template,
     )
-    _system = system_prompt or "You are an expert email marketing copywriter."
-    gen_full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{gen_user_prompt}"
+    gen_full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{gen_user_prompt_preview}"
     prompt_snapshot = gen_full_prompt
 
     # Step 1: Generate
     try:
-        subject, html, gen_tokens, gen_latency = llm_service.generate_email(
+        subject, html, gen_tokens, gen_latency, actual_user_prompt = llm_service.generate_email(
             product_name=product.name,
             product_description=product.description,
             segment_tag=segment_tag,
@@ -185,7 +192,11 @@ def _generate_for_segment(
             provider=gen_provider,
             model=gen_model,
             api_key=gen_api_key,
+            consulting_url=product.consulting_url or "",
+            generate_template=generate_template,
         )
+        gen_full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{actual_user_prompt}"
+        prompt_snapshot = gen_full_prompt
         _log_llm_call(
             db, cron_run_id, None, "generate",
             gen_provider, gen_model, gen_full_prompt, f"Subject: {subject}\n---\n{html}",
@@ -212,6 +223,7 @@ def _generate_for_segment(
             provider=rev_provider,
             model=rev_model,
             api_key=rev_api_key,
+            review_template=review_template,
         )
         _log_llm_call(
             db, cron_run_id, None, "review",
@@ -289,6 +301,8 @@ def run_generation(db: Session) -> CronRunLog:
     settings = settings_service.get_all_settings(db)
     system_prompt = settings.get("llm_system_prompt", "")
     cooldown_weeks = int(settings.get("product_cooldown_weeks", "3") or 3)
+    generate_template = settings.get("llm_generate_prompt_template", "")
+    review_template = settings.get("llm_review_prompt_template", "")
 
     segments = _get_all_segments(db)
     cron_log = CronRunLog(
@@ -315,6 +329,8 @@ def run_generation(db: Session) -> CronRunLog:
 
         success = _generate_for_segment(
             db, segment_tag, product, settings, cron_log.id, system_prompt,
+            generate_template=generate_template,
+            review_template=review_template,
         )
         if success:
             generated += 1
@@ -325,14 +341,19 @@ def run_generation(db: Session) -> CronRunLog:
     cron_log.segments_generated = generated
     cron_log.segments_failed = failed
     cron_log.completed_at = datetime.now(IST)
-    cron_log.review_token = secrets.token_urlsafe(32)
-    cron_log.token_expires_at = datetime.now(IST) + timedelta(hours=48)
     db.commit()
 
     logger.info(f"Generation run complete: {generated} generated, {failed} failed")
 
-    if generated > 0 or failed > 0:
+    if generated > 0:
+        cron_log.review_token = secrets.token_urlsafe(32)
+        cron_log.token_expires_at = datetime.now(IST) + timedelta(hours=48)
+        db.commit()
         review_service.notify_owner(db, cron_log)
+    elif failed > 0:
+        logger.error(f"All {failed} segment(s) failed generation — review notification suppressed")
+    else:
+        logger.warning("No segments were processed (all skipped or no segments found)")
 
     return cron_log
 
@@ -353,17 +374,10 @@ def generate_sample(
     model = settings.get("llm_generator_model", "gemini-2.0-flash")
     api_key = _get_api_key(provider, settings)
 
-    user_prompt = llm_service.GENERATE_PROMPT_TEMPLATE.format(
-        product_name=product.name,
-        product_description=product.description,
-        segment_tag=segment_tag,
-        image_context=llm_service.build_image_context(product.images),
-    )
     _system = system_prompt or "You are an expert email marketing copywriter."
-    full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{user_prompt}"
 
     try:
-        subject, html, tokens, latency_ms = llm_service.generate_email(
+        subject, html, tokens, latency_ms, actual_prompt = llm_service.generate_email(
             product_name=product.name,
             product_description=product.description,
             segment_tag=segment_tag,
@@ -372,7 +386,9 @@ def generate_sample(
             provider=provider,
             model=model,
             api_key=api_key,
+            consulting_url=product.consulting_url or "",
         )
+        full_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n{actual_prompt}"
         _log_llm_call(
             db, None, None, "sample",
             provider, model, full_prompt,
@@ -380,9 +396,10 @@ def generate_sample(
             tokens, latency_ms,
         )
     except Exception as e:
+        fallback_prompt = f"[SYSTEM]\n{_system}\n\n[USER]\n(prompt unavailable — generation failed)"
         _log_llm_call(
             db, None, None, "sample",
-            provider, model, full_prompt, "",
+            provider, model, fallback_prompt, "",
             0, 0, status="failed", error_detail=str(e),
         )
         raise

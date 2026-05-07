@@ -64,6 +64,19 @@
                            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
                     <p class="text-xs text-gray-400 mt-1">Review links will be sent here after each run</p>
                 </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Second Owner Name <span class="text-gray-400 font-normal">(optional)</span></label>
+                    <input type="text" name="owner_name_2" value="{{ settings.owner_name_2 }}"
+                           placeholder="Second person's name"
+                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Second Owner Email <span class="text-gray-400 font-normal">(optional)</span></label>
+                    <input type="email" name="owner_email_2" value="{{ settings.owner_email_2 }}"
+                           placeholder="second@example.com"
+                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                    <p class="text-xs text-gray-400 mt-1">Leave blank to send to one person only</p>
+                </div>
             </div>
         </div>
 
@@ -76,6 +89,7 @@
                     <select name="llm_generator_provider"
                             class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                         <option value="gemini" {{ 'selected' if settings.llm_generator_provider == 'gemini' }}>Gemini</option>
+                        <option value="groq" {{ 'selected' if settings.llm_generator_provider == 'groq' }}>Groq</option>
                         <option value="openai" {{ 'selected' if settings.llm_generator_provider == 'openai' }}>OpenAI</option>
                         <option value="anthropic" {{ 'selected' if settings.llm_generator_provider == 'anthropic' }}>Anthropic</option>
                     </select>
@@ -91,6 +105,7 @@
                     <select name="llm_reviewer_provider"
                             class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
                         <option value="gemini" {{ 'selected' if settings.llm_reviewer_provider == 'gemini' }}>Gemini</option>
+                        <option value="groq" {{ 'selected' if settings.llm_reviewer_provider == 'groq' }}>Groq</option>
                         <option value="openai" {{ 'selected' if settings.llm_reviewer_provider == 'openai' }}>OpenAI</option>
                         <option value="anthropic" {{ 'selected' if settings.llm_reviewer_provider == 'anthropic' }}>Anthropic</option>
                     </select>
@@ -110,6 +125,35 @@
                 </div>
             </div>
             <p class="text-xs text-gray-400 mt-3">Edit the system prompt in <a href="/prompt-config" class="text-blue-500 hover:underline">LLM Config</a>.</p>
+        </div>
+
+        <!-- API Keys -->
+        <div class="p-6">
+            <h3 class="text-lg font-semibold text-gray-700 mb-1">API Keys</h3>
+            <p class="text-xs text-gray-400 mb-4">Gemini key is set in <code class="bg-gray-100 px-1 rounded">.env</code>. Store other keys here — saved encrypted.</p>
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Groq API Key</label>
+                    <input type="password" name="groq_api_key" value=""
+                           placeholder="{% if settings.groq_api_key %}Leave blank to keep current key{% else %}gsk_...{% endif %}"
+                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                    {% if settings.groq_api_key %}<p class="text-xs text-green-600 mt-1">Key saved. Leave blank to keep it.</p>{% endif %}
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">OpenAI API Key</label>
+                    <input type="password" name="openai_api_key" value=""
+                           placeholder="{% if settings.openai_api_key %}Leave blank to keep current key{% else %}sk-...{% endif %}"
+                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                    {% if settings.openai_api_key %}<p class="text-xs text-green-600 mt-1">Key saved. Leave blank to keep it.</p>{% endif %}
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Anthropic API Key</label>
+                    <input type="password" name="anthropic_api_key" value=""
+                           placeholder="{% if settings.anthropic_api_key %}Leave blank to keep current key{% else %}sk-ant-...{% endif %}"
+                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                    {% if settings.anthropic_api_key %}<p class="text-xs text-green-600 mt-1">Key saved. Leave blank to keep it.</p>{% endif %}
+                </div>
+            </div>
         </div>
 
         <!-- App Settings -->
@@ -175,11 +219,16 @@ function getFormData() {
         retry_max: parseInt(fd.get('retry_max')) || 2,
         owner_name: fd.get('owner_name') || '',
         owner_email: fd.get('owner_email') || '',
+        owner_name_2: fd.get('owner_name_2') || '',
+        owner_email_2: fd.get('owner_email_2') || '',
         llm_generator_provider: fd.get('llm_generator_provider') || 'gemini',
         llm_generator_model: fd.get('llm_generator_model') || 'gemini-2.0-flash',
         llm_reviewer_provider: fd.get('llm_reviewer_provider') || 'gemini',
         llm_reviewer_model: fd.get('llm_reviewer_model') || 'gemini-1.5-pro',
         product_cooldown_weeks: parseInt(fd.get('product_cooldown_weeks')) || 3,
+        groq_api_key: fd.get('groq_api_key') || '',
+        openai_api_key: fd.get('openai_api_key') || '',
+        anthropic_api_key: fd.get('anthropic_api_key') || '',
     };
 }
 

@@ -89,15 +89,39 @@ async function loadDashboard() {
     }
 }
 
+async function dismissSession(sessionId) {
+    await fetch(`/api/auto-campaigns/sessions/${sessionId}`, { method: 'DELETE' });
+    loadPendingSessions();
+}
+
 async function loadPendingSessions() {
-    const resp = await fetch('/api/auto-campaigns/sessions');
-    if (!resp.ok) return;
-    const sessions = await resp.json();
+    const [sessResp, runsResp] = await Promise.all([
+        fetch('/api/auto-campaigns/sessions'),
+        fetch('/api/auto-campaigns/runs?limit=5'),
+    ]);
+    if (!sessResp.ok) return;
+    const sessions = await sessResp.json();
+    const runs = await runsResp.json();
     const el = document.getElementById('pendingSessions');
     const card = document.getElementById('pendingSessionsCard');
 
-    const pending = sessions.filter(s => s.status === 'pending_review' || s.status === 'generation_failed');
-    if (!pending.length) {
+    // Only show sessions from the most recent run
+    const latestRun = runs[0];
+    const latestRunDate = latestRun ? new Date(latestRun.run_date) : null;
+    const latestRunWithToken = runs.find(r => r.review_token);
+
+    const pending = sessions.filter(s =>
+        (s.status === 'pending_review' || s.status === 'generation_failed') &&
+        (!latestRunDate || new Date(s.created_at) >= latestRunDate - 60000)
+    );
+
+    // Stale sessions = pending/failed but NOT from the latest run
+    const stale = sessions.filter(s =>
+        (s.status === 'pending_review' || s.status === 'generation_failed') &&
+        latestRunDate && new Date(s.created_at) < latestRunDate - 60000
+    );
+
+    if (!pending.length && !stale.length) {
         card.classList.add('hidden');
         return;
     }
@@ -108,10 +132,19 @@ async function loadPendingSessions() {
         generation_failed: 'bg-red-100 text-red-700',
     };
 
-    // Group by run — find the latest run token
-    const resp2 = await fetch('/api/auto-campaigns/runs?limit=5');
-    const runs = await resp2.json();
-    const latestRunWithToken = runs.find(r => r.review_token);
+    const staleHtml = stale.length ? `
+        <div class="px-6 py-3 border-t border-orange-100 bg-orange-50">
+            <p class="text-xs text-gray-400 mb-2">Stale sessions from older runs:</p>
+            <div class="flex flex-wrap gap-2">
+                ${stale.map(s => `
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs text-gray-500">${s.segment_tag}</span>
+                        <span class="text-xs px-1.5 py-0.5 rounded-full ${statusColors[s.status] || 'bg-gray-100 text-gray-500'}">${s.status.replace(/_/g,' ').toUpperCase()}</span>
+                        <button onclick="dismissSession(${s.id})" class="text-xs text-gray-300 hover:text-red-400 font-bold leading-none">×</button>
+                    </div>
+                `).join('')}
+            </div>
+        </div>` : '';
 
     el.innerHTML = `
         <div class="px-6 py-4">
@@ -129,6 +162,7 @@ async function loadPendingSessions() {
                 : '<span class="text-sm text-gray-400">Review link expired — run again to generate a new one.</span>'
             }
         </div>
+        ${staleHtml}
     `;
 }
 
@@ -137,15 +171,10 @@ let pollTimer = null;
 let activeRunId = null;
 
 async function pollRunProgress() {
-    const [runsResp, logsResp] = await Promise.all([
-        fetch('/api/auto-campaigns/runs?limit=1'),
-        fetch('/api/logs/llm?limit=6'),
-    ]);
+    const runsResp = await fetch('/api/auto-campaigns/runs?limit=1');
     const runs = await runsResp.json();
-    const logs = await logsResp.json();
 
     if (!runs.length) return stopPolling();
-
     const run = runs[0];
 
     if (run.status !== 'running') {
@@ -157,6 +186,10 @@ async function pollRunProgress() {
 
     activeRunId = run.id;
 
+    // Fetch logs scoped to this run only
+    const logsResp = await fetch(`/api/logs/llm?limit=20&cron_run_id=${activeRunId}`);
+    const logs = await logsResp.json();
+
     // Show progress card
     document.getElementById('runProgressCard').classList.remove('hidden');
     document.getElementById('runNowBtn').disabled = true;
@@ -166,15 +199,12 @@ async function pollRunProgress() {
     const pct = Math.round((done / total) * 100);
 
     document.getElementById('progressBar').style.width = pct + '%';
-    document.getElementById('progressFraction').textContent =
-        `${done} of ${total} segments`;
+    document.getElementById('progressFraction').textContent = `${done} of ${total} segments`;
 
-    // Show recent LLM activity
     const stepColors = { generate: 'text-blue-600', review: 'text-purple-600', sample: 'text-indigo-600', send_test: 'text-green-600' };
     const stepLabels = { generate: 'Generating', review: 'Reviewing', sample: 'Sample', send_test: 'Send test' };
-    const recentLogs = logs.filter(l => l.cron_run_id === activeRunId || logs.indexOf(l) < 6);
 
-    document.getElementById('progressSteps').innerHTML = recentLogs.slice(0, 5).map(l => {
+    document.getElementById('progressSteps').innerHTML = logs.slice(0, 8).map(l => {
         const color = stepColors[l.call_type] || 'text-gray-500';
         const label = stepLabels[l.call_type] || l.call_type;
         const segment = l.prompt_text?.match(/Target Customer Segment:\s*(.+)/)?.[1]?.trim() || '';
@@ -183,7 +213,7 @@ async function pollRunProgress() {
             <span>${statusDot}</span>
             <span class="font-medium ${color}">${label}</span>
             ${segment ? `<span class="text-gray-400">—</span><span class="bg-indigo-50 text-indigo-600 text-xs px-2 py-0.5 rounded-full">${segment}</span>` : ''}
-            <span class="text-gray-400 text-xs ml-auto">${l.latency_ms != null ? l.latency_ms + 'ms' : ''}</span>
+            <span class="text-gray-400 text-xs ml-auto">${l.latency_ms ? l.latency_ms + 'ms' : ''}</span>
         </div>`;
     }).join('') || '<div class="text-gray-400 text-sm">Waiting for first LLM call...</div>';
 
@@ -211,7 +241,7 @@ async function loadCronHistory() {
     const el = document.getElementById('cronHistory');
 
     if (!runs.length) {
-        el.innerHTML = '<div class="p-4 text-gray-400 text-center text-sm">No runs yet. Click Run Now or wait for the scheduled run (Mon &amp; Thu 9 AM IST).</div>';
+        el.innerHTML = '<div class="p-4 text-gray-400 text-center text-sm">No runs yet. Click Run Now or set dates on the Schedule page.</div>';
         return;
     }
 
@@ -233,7 +263,10 @@ async function loadCronHistory() {
                 <span class="text-gray-400 ml-3">${r.segments_generated}/${r.segments_total} segments generated</span>
                 ${r.segments_failed > 0 ? `<span class="text-red-400 ml-2">${r.segments_failed} failed</span>` : ''}
             </div>
-            <span class="text-xs px-2.5 py-0.5 rounded-full font-medium ${statusColors[r.status] || 'bg-gray-100 text-gray-500'}">${r.status.toUpperCase()}</span>
+            <div class="flex items-center gap-3">
+                ${r.review_token ? `<a href="/review/run/${r.review_token}" class="text-xs text-indigo-500 hover:text-indigo-700 font-medium">View results →</a>` : ''}
+                <span class="text-xs px-2.5 py-0.5 rounded-full font-medium ${statusColors[r.status] || 'bg-gray-100 text-gray-500'}">${r.status.toUpperCase()}</span>
+            </div>
         </div>
     `).join('');
 }

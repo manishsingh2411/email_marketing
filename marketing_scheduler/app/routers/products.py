@@ -69,7 +69,7 @@ def list_products(db: Session = Depends(get_db)):
 def create_product(data: ProductCreate, db: Session = Depends(get_db)):
     if not data.name.strip():
         raise HTTPException(status_code=400, detail="Product name is required")
-    product = Product(name=data.name.strip(), description=data.description.strip())
+    product = Product(name=data.name.strip(), description=data.description.strip(), consulting_url=data.consulting_url.strip())
     db.add(product)
     db.commit()
     db.refresh(product)
@@ -98,6 +98,8 @@ def update_product(product_id: int, data: ProductUpdate, db: Session = Depends(g
         product.name = data.name.strip()
     if data.description is not None:
         product.description = data.description.strip()
+    if data.consulting_url is not None:
+        product.consulting_url = data.consulting_url.strip()
     if data.is_active is not None:
         product.is_active = data.is_active
     db.commit()

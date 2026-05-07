@@ -18,6 +18,15 @@ def _force_ascii(val: str) -> str:
     return val.encode("ascii", errors="ignore").decode("ascii").strip()
 
 
+@router.get("/prompt-defaults")
+def get_prompt_defaults():
+    from app.services.llm_service import GENERATE_PROMPT_TEMPLATE, REVIEW_PROMPT_TEMPLATE
+    return {
+        "generate": GENERATE_PROMPT_TEMPLATE,
+        "review": REVIEW_PROMPT_TEMPLATE,
+    }
+
+
 @router.get("")
 def get_settings(db: Session = Depends(get_db)):
     return settings_service.get_all_settings_masked(db)
@@ -25,7 +34,7 @@ def get_settings(db: Session = Depends(get_db)):
 
 @router.post("")
 def save_settings(data: SettingsUpdate, db: Session = Depends(get_db)):
-    settings_service.update_settings(db, data.model_dump())
+    settings_service.update_settings(db, data.model_dump(exclude_unset=True))
     return {"status": "ok", "message": "Settings saved successfully"}
 
 

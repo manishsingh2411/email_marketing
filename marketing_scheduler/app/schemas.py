@@ -28,6 +28,8 @@ class SettingsUpdate(BaseModel):
     # Owner
     owner_email: str = ""
     owner_name: str = ""
+    owner_email_2: str = ""
+    owner_name_2: str = ""
     # LLM
     llm_generator_provider: str = "gemini"
     llm_generator_model: str = "gemini-2.0-flash"
@@ -35,6 +37,11 @@ class SettingsUpdate(BaseModel):
     llm_reviewer_model: str = "gemini-1.5-pro"
     product_cooldown_weeks: int = 3
     llm_system_prompt: str = ""
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    groq_api_key: str = ""
+    llm_generate_prompt_template: str = ""
+    llm_review_prompt_template: str = ""
 
 
 class SmtpTestRequest(BaseModel):
@@ -78,11 +85,13 @@ class ProductImageOut(BaseModel):
 class ProductCreate(BaseModel):
     name: str
     description: str = ""
+    consulting_url: str = ""
 
 
 class ProductUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    consulting_url: Optional[str] = None
     is_active: Optional[bool] = None
 
 
@@ -90,6 +99,7 @@ class ProductOut(BaseModel):
     id: int
     name: str
     description: str
+    consulting_url: str = ""
     is_active: bool
     created_at: datetime
     updated_at: datetime

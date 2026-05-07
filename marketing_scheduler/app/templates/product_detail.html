@@ -21,6 +21,13 @@
                       placeholder="Describe the product — this is used by the LLM to generate marketing emails"
                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-none"></textarea>
         </div>
+        <div class="w-full max-w-xl">
+            <label class="block text-sm font-medium text-gray-600 mb-1">Consulting / CTA Link <span class="text-gray-400 font-normal">(optional)</span></label>
+            <input type="url" id="editConsultingUrl"
+                   placeholder="https://calendly.com/yourname or https://wa.me/91XXXXXXXXXX"
+                   class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <p class="text-xs text-gray-400 mt-1">A "Book a Consultation" button with this link will be added to every generated email for this product.</p>
+        </div>
         <button type="submit"
                 class="bg-blue-600 text-white text-sm px-5 py-2.5 rounded-md hover:bg-blue-700 transition font-medium">
             Save Changes
@@ -77,6 +84,7 @@ async function loadProduct() {
 
     document.getElementById('editName').value = p.name;
     document.getElementById('editDescription').value = p.description;
+    document.getElementById('editConsultingUrl').value = p.consulting_url || '';
     document.title = `${p.name} — MailScheduler`;
 
     renderImages(p.images);
@@ -119,6 +127,7 @@ document.getElementById('editProductForm').addEventListener('submit', async (e) 
         body: JSON.stringify({
             name: document.getElementById('editName').value.trim(),
             description: document.getElementById('editDescription').value.trim(),
+            consulting_url: document.getElementById('editConsultingUrl').value.trim(),
         }),
     });
     const data = await resp.json();
