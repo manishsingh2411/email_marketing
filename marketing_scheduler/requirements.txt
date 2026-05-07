@@ -12,3 +12,4 @@ python-dotenv
 cryptography
 Pillow
 groq
+sentry-sdk[fastapi]

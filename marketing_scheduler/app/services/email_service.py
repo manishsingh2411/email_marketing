@@ -13,7 +13,7 @@ from app.config import STATIC_DIR
 logger = logging.getLogger(__name__)
 
 UPLOAD_DIR = STATIC_DIR / "uploads"
-LOCAL_IMG_RE = re.compile(r'(<img\b[^>]*\bsrc=")((?:https?://[^"/]+)?/static/uploads/[^"]+)(")')
+LOCAL_IMG_RE = re.compile(r'(<img\b[^>]*\bsrc=(["\']))((?:https?://[^"\']+)?/static/uploads/[^"\']+)(\2)')
 
 
 def _force_ascii(val: str) -> str:
@@ -31,7 +31,7 @@ def _embed_local_images(html: str) -> tuple[str, list[MIMEImage]]:
     seen: dict[str, str] = {}
 
     def _replace(match):
-        prefix, src_path, suffix = match.group(1), match.group(2), match.group(3)
+        prefix, src_path, suffix = match.group(1), match.group(3), match.group(4)
         if src_path in seen:
             return f'{prefix}cid:{seen[src_path]}{suffix}'
 
